@@ -1,0 +1,81 @@
+---
+name: record-lesson
+description: Record a project lesson with `nsit add` so the person never has to say it twice. Use in the same turn the person states a decision, convention, correction or temporary rule meant to outlast the current task ("we use pnpm here", "keep money as integer cents", "no, use make test", "leave that page alone until the redesign is merged"), or after a failed command when you find the way that works.
+---
+
+# Record a lesson
+
+A **lesson** is something this project should remember after this session: a decision, a convention, a correction of how you work, a temporary rule, or the working way to run a command that failed. The plugin keeps each lesson as a file in `.claude/nsit/lessons/` and brings it back in later sessions where it applies.
+
+Record it **in the same turn** the person says it, before or alongside the task they asked for. Don't ask permission and don't announce it at length: a short "Noted as a lesson." is enough.
+
+## What counts
+
+Record:
+
+- decisions and conventions: "we use pnpm here, npm rewrites the lockfile";
+- corrections: "no, run tests with `make test`, not `npm test`";
+- temporary rules: "don't touch `src/legacy/` until the migration is merged";
+- why a habit exists: "money is integer cents, floats bit us in invoices".
+
+Don't record:
+
+- one-off requests for the current task: "don't worry about the tests for now", "make this one blue";
+- things the code or `CLAUDE.md` already says;
+- secret values. Refer to a secret ("the API key in `.env`"), never copy it.
+
+## How
+
+Run exactly this shape: `nsit add`, a quoted heredoc, and nothing else in the same command (no `;`, `&&` or pipes), so it runs without a permission prompt.
+
+```bash
+nsit add <<'EOF'
+{"rule": "Use pnpm, never npm, to install or add packages.",
+ "why": "npm rewrites pnpm-lock.yaml and breaks CI.",
+ "source": {"by": "user", "words": "btw we use pnpm here, npm rewrites the lockfile"},
+ "scope": {"commands": ["^npm (i|install|add)\\b"], "tasks": ["dependencies", "install"]}}
+EOF
+```
+
+If `nsit` is not found, use the full path `"${CLAUDE_PLUGIN_ROOT}/bin/nsit"` in the same shape.
+
+Fields:
+
+- `rule` (required): one sentence, an instruction you could follow without context.
+- `why` (required): one sentence on the reason, so edge cases can be judged.
+- `source` (required): `{"by": "user", "words": "<their exact words>"}`, quoting the part of their message that states the lesson. Use `"by": "failure"` for a lesson learned from a failed command. Session and time are filled in by the plugin.
+- `scope` (required): where it applies. Prefer the narrowest scope that is true:
+  - `"paths"`: globs, e.g. `["src/billing/**"]`;
+  - `"commands"`: regexes matched against Bash commands, e.g. `["^npm "]`;
+  - `"tasks"`: 2 to 5 lowercase keywords for when the person's message is about it, e.g. `["checkout", "cart"]`;
+  - `{"always": true}` only for a rule that truly applies everywhere in the project. Always-on lessons are shown at every session start, so keep them few.
+- `until` (optional): when it stops applying, as text (`"until the redesign is merged"`).
+
+If `nsit add` refuses, it says what is missing. Fix the JSON and run it again in the same turn.
+
+## Examples
+
+The person: "keep money as integer cents everywhere, floats bit us in invoices. now add a discount() helper"
+
+```bash
+nsit add <<'EOF'
+{"rule": "Keep money amounts as integer cents, never floats.",
+ "why": "Float rounding put wrong totals on invoices.",
+ "source": {"by": "user", "words": "keep money as integer cents everywhere, floats bit us in invoices"},
+ "scope": {"always": true}}
+EOF
+```
+
+The person: "leave src/pages/pricing alone until the redesign PR is merged"
+
+```bash
+nsit add <<'EOF'
+{"rule": "Do not change files in src/pages/pricing/.",
+ "why": "The pricing redesign is rewriting that page in a separate branch.",
+ "source": {"by": "user", "words": "leave src/pages/pricing alone until the redesign PR is merged"},
+ "scope": {"paths": ["src/pages/pricing/**"]},
+ "until": "the pricing redesign PR is merged"}
+EOF
+```
+
+`nsit list` shows the active lessons.

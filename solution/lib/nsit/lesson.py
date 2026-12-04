@@ -1,0 +1,167 @@
+"""The lesson file: frontmatter with one `key: <JSON value>` per line (valid YAML, parsed line by line),
+and a body under five fixed headings, always generated from the frontmatter."""
+import json
+
+from . import render
+
+KEYS = ["id", "status", "mode", "rule", "why", "source", "scope", "until", "anchors", "violations",
+        "supersedes", "target", "polarity"]
+OPTIONAL = {"target", "polarity"}  # written only when set
+
+INPUT_KEYS = {"rule", "why", "source", "scope", "until", "anchors", "target", "polarity"}
+SCOPE_LISTS = ("paths", "commands", "tasks")
+UNTIL_KINDS = {"branch_merged", "date", "path_exists", "path_missing", "text"}
+
+EXAMPLE = ('{"rule": "...", "why": "...", "source": {"by": "user", "words": "<their words>"}, '
+           '"scope": {"paths": ["src/billing/**"]}}')
+
+
+def dump(fm):
+    lines = ["---"]
+    for k in KEYS:
+        if k in OPTIONAL and fm.get(k) is None:
+            continue
+        lines.append(f"{k}: {json.dumps(fm.get(k), ensure_ascii=False)}")
+    lines.append("---")
+    return "\n".join(lines) + "\n\n" + render.body(fm)
+
+
+def parse(text):
+    """Frontmatter of a lesson file as a dict. Raises ValueError if there is none."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        raise ValueError("no frontmatter")
+    fm = {}
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return fm
+        key, sep, value = line.partition(":")
+        if not sep:
+            continue
+        try:
+            fm[key.strip()] = json.loads(value.strip())
+        except ValueError:
+            continue
+    raise ValueError("unterminated frontmatter")
+
+
+def is_always_on(fm):
+    scope = fm.get("scope") or {}
+    return not scope.get("paths") and not scope.get("tasks")
+
+
+class Invalid(Exception):
+    def __init__(self, problems):
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+def from_input(data, turn, lesson_id, time):
+    """Build a new lesson's frontmatter from what Claude sent to `nsit add`.
+    Raises Invalid with every problem found, each saying how to fix it."""
+    if not isinstance(data, dict):
+        raise Invalid([f"the lesson must be one JSON object, like {EXAMPLE}"])
+    problems = []
+    unknown = sorted(set(data) - INPUT_KEYS)
+    if unknown:
+        problems.append(f"unknown keys {', '.join(unknown)}: use only {', '.join(sorted(INPUT_KEYS))}")
+
+    rule = _text(data.get("rule"))
+    if not rule:
+        problems.append('missing rule: give the rule as one sentence, e.g. "rule": "Keep money as integer cents."')
+    why = _text(data.get("why"))
+    if not why:
+        problems.append('missing why: say why the rule exists, e.g. "why": "Float rounding broke invoice totals."')
+
+    source = _source(data.get("source"), problems)
+    scope = _scope(data.get("scope"), problems)
+    until = _until(data.get("until"), problems)
+    anchors = data.get("anchors") or []
+    if not (isinstance(anchors, list) and all(isinstance(a, str) for a in anchors)):
+        problems.append('anchors must be a list of paths, e.g. "anchors": ["src/billing/fees.js"]')
+    if problems:
+        raise Invalid(problems)
+
+    return {
+        "id": lesson_id,
+        "status": "active",
+        "mode": "remind",
+        "rule": rule,
+        "why": why,
+        "source": _provenance(source, turn, time),
+        "scope": scope,
+        "until": until,
+        "anchors": anchors,
+        "violations": 0,
+        "supersedes": None,
+        "target": data.get("target"),
+        "polarity": data.get("polarity"),
+    }
+
+
+def _text(v):
+    return " ".join(v.split()) if isinstance(v, str) else ""
+
+
+def _source(v, problems):
+    if isinstance(v, str) and v.strip():
+        return {"by": "user", "words": v.strip()}
+    if isinstance(v, dict) and _text(v.get("by")):
+        return {"by": _text(v["by"]), "words": v.get("words") if isinstance(v.get("words"), str) else ""}
+    problems.append('missing source: say who said it and their words, e.g. '
+                    '"source": {"by": "user", "words": "keep money as integer cents"} '
+                    '(by is "user", or "failure" for a command that failed)')
+    return None
+
+
+def _scope(v, problems):
+    hint = ('give paths, commands or tasks, e.g. "scope": {"paths": ["src/billing/**"]}, '
+            'or "scope": {"always": true} for a rule that applies everywhere')
+    if not isinstance(v, dict):
+        problems.append("missing scope: " + hint)
+        return None
+    lists = {}
+    for k in SCOPE_LISTS:
+        items = v.get(k) or []
+        if not (isinstance(items, list) and all(isinstance(i, str) and i.strip() for i in items)):
+            problems.append(f"scope.{k} must be a list of strings")
+            items = []
+        lists[k] = [i.strip() for i in items]
+    extra = set(v) - set(SCOPE_LISTS) - {"always"}
+    if extra:
+        problems.append(f"unknown scope keys {', '.join(sorted(extra))}: " + hint)
+    named = any(lists.values())
+    if v.get("always") is True and named:
+        problems.append('scope: use either {"always": true} or paths/commands/tasks, not both')
+    elif v.get("always") is not True and not named:
+        problems.append("empty scope: " + hint)
+    return lists
+
+
+def _until(v, problems):
+    if v is None or v == "":
+        return None
+    if isinstance(v, str):
+        return {"kind": "text", "text": v.strip()}
+    if isinstance(v, dict) and v.get("kind") in UNTIL_KINDS:
+        return v
+    problems.append(f'until must be text ("until the redesign is merged") or an object with kind one of '
+                    f'{", ".join(sorted(UNTIL_KINDS))}')
+    return None
+
+
+def _provenance(source, turn, time):
+    """Fill session, time and the person's exact words from the current turn's session state."""
+    out = {"by": source["by"], "time": time, "session": None, "words": source["words"]}
+    if turn:
+        out["session"] = turn.get("session_id")
+        prompt = turn.get("prompt") or ""
+        if source["by"] == "user" and prompt:
+            said = source["words"].strip()
+            out["words"] = said if said and said in prompt else _clip(prompt, 600)
+    return out
+
+
+def _clip(text, n):
+    text = text.strip()
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"

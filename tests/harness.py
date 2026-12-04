@@ -1,0 +1,150 @@
+"""Test harness: runs the plugin's two entry points as processes against a fresh temp git project.
+
+- `Project` makes a temp git repo and runs the hook dispatcher (payload JSON on stdin) and the `nsit` CLI.
+- `Session` chains calls the way Claude Code would within one session, with payload shapes taken from
+  the ones the prototype logged from Claude Code 2.1.319.
+
+Tests look only at what a user or grader could see: hook stdout, exit codes, messages, and files under
+`.claude/nsit/`. Nothing here imports the plugin's internals.
+"""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+PLUGIN = REPO / "solution"
+HOOK = PLUGIN / "hooks" / "nsit-hook"
+CLI = PLUGIN / "bin" / "nsit"
+FIXED_NOW = "2026-12-05T10:00:00Z"
+
+
+class Result:
+    def __init__(self, proc):
+        self.code = proc.returncode
+        self.out = proc.stdout
+        self.err = proc.stderr
+
+    def json(self):
+        return json.loads(self.out)
+
+    def context(self):
+        """The additionalContext a hook gave Claude, or None."""
+        if not self.out.strip():
+            return None
+        return self.json().get("hookSpecificOutput", {}).get("additionalContext")
+
+    def __repr__(self):
+        return f"Result(code={self.code}, out={self.out!r}, err={self.err!r})"
+
+
+class Project:
+    def __init__(self, root):
+        self.root = Path(root)
+        self.env_extra = {"NSIT_NOW": FIXED_NOW}
+
+    @classmethod
+    def make(cls, testcase):
+        tmp = Path(tempfile.mkdtemp(prefix="nsit-test-")).resolve()
+        testcase.addCleanup(shutil.rmtree, tmp, True)
+        root = tmp / "project"
+        root.mkdir()
+        git = ["git", "-c", "user.email=test@example.invalid", "-c", "user.name=test"]
+        subprocess.run(git + ["init", "-q"], cwd=root, check=True)
+        (root / "README.md").write_text("scratch project\n")
+        subprocess.run(git + ["add", "-A"], cwd=root, check=True)
+        subprocess.run(git + ["commit", "-qm", "init"], cwd=root, check=True)
+        return cls(root)
+
+    # --- the two entry points -------------------------------------------------------------------
+
+    def env(self, **extra):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "NSIT"))}
+        env.update(self.env_extra)
+        env.update(extra)
+        return env
+
+    def hook(self, payload, env=None, raw=None):
+        """Run the hook dispatcher the way Claude Code does: `sh nsit-hook`, payload on stdin."""
+        env = env if env is not None else self.env(CLAUDE_PROJECT_DIR=str(self.root),
+                                                   CLAUDE_PLUGIN_ROOT=str(PLUGIN))
+        stdin = raw if raw is not None else json.dumps(payload)
+        proc = subprocess.run(["/bin/sh", str(HOOK)], input=stdin, capture_output=True, text=True,
+                              cwd=self.root, env=env, timeout=20)
+        return Result(proc)
+
+    def nsit(self, *args, stdin="", cwd=None):
+        """Run the CLI the way Claude's Bash tool would: from the project folder, no CLAUDE_PROJECT_DIR."""
+        proc = subprocess.run([str(CLI), *args], input=stdin, capture_output=True, text=True,
+                              cwd=cwd or self.root, env=self.env(), timeout=20)
+        return Result(proc)
+
+    # --- what a person or grader can see --------------------------------------------------------
+
+    @property
+    def store(self):
+        return self.root / ".claude" / "nsit"
+
+    def lesson_files(self):
+        d = self.store / "lessons"
+        return sorted(d.glob("*.md")) if d.is_dir() else []
+
+    def log(self):
+        f = self.store / "log.jsonl"
+        return [json.loads(line) for line in f.read_text().splitlines()] if f.exists() else []
+
+    def git_ignored(self, rel):
+        r = subprocess.run(["git", "check-ignore", "-q", rel], cwd=self.root)
+        return r.returncode == 0
+
+
+class Session:
+    """One simulated Claude Code session in a project."""
+
+    def __init__(self, project, session_id=None):
+        self.p = project
+        self.id = session_id or str(uuid.uuid4())
+        self.prompt_id = None
+
+    def _base(self, event):
+        return {"session_id": self.id, "transcript_path": f"/tmp/{self.id}.jsonl",
+                "cwd": str(self.p.root), "hook_event_name": event}
+
+    def start(self, source="startup"):
+        return self.p.hook({**self._base("SessionStart"), "source": source})
+
+    def say(self, prompt):
+        self.prompt_id = str(uuid.uuid4())
+        return self.p.hook({**self._base("UserPromptSubmit"), "permission_mode": "default",
+                            "prompt": prompt, "prompt_id": self.prompt_id})
+
+    def pre_bash(self, command):
+        return self.p.hook({**self._base("PreToolUse"), "permission_mode": "default",
+                            "prompt_id": self.prompt_id, "tool_name": "Bash",
+                            "tool_input": {"command": command, "description": "run"},
+                            "tool_use_id": "toolu_" + uuid.uuid4().hex[:20]})
+
+    def add(self, lesson):
+        """Claude records a lesson: the PreToolUse check, then the CLI itself."""
+        return self.p.nsit("add", stdin=json.dumps(lesson))
+
+
+def lesson(**over):
+    """A complete always-on lesson as Claude would send it to `nsit add`."""
+    base = {
+        "rule": "Keep money amounts as integer cents.",
+        "why": "Float rounding put wrong totals on invoices.",
+        "source": {"by": "user", "words": "keep money as integer cents"},
+        "scope": {"always": True},
+    }
+    base.update(over)
+    return base
+
+
+class PluginTest(unittest.TestCase):
+    def setUp(self):
+        self.project = Project.make(self)
