@@ -24,7 +24,7 @@ class RecordAndRecall(PluginTest):
         lines = [l for l in ctx.splitlines() if "Keep money amounts as integer cents." in l]
         self.assertEqual(len(lines), 1, ctx)
 
-    def test_provenance_comes_from_the_current_turn(self):
+    def test_source_comes_from_the_current_turn(self):
         s1 = Session(self.project)
         s1.start()
         s1.say("btw keep money as integer cents, floats bit us in invoices. anyway, add a total() helper")
@@ -110,6 +110,17 @@ class LessonFile(PluginTest):
         self.assertIn("## Rule\n\nKeep money amounts as integer cents, never floats.", text)
         for h in self.HEADINGS:
             self.assertIn(h, text)
+        self.assertEqual([e["action"] for e in self.project.log()], ["add", "render"])
+
+    def test_regenerating_keeps_frontmatter_keys_it_does_not_know(self):
+        f = self.add_one()
+        f.write_text(f.read_text().replace("---\n\n#", 'reviewed_by: "a teammate"\n---\n\nstale body #', 1))
+
+        Session(self.project).start()
+
+        text = f.read_text()
+        self.assertIn('reviewed_by: "a teammate"', text)
+        self.assertNotIn("stale body", text)
 
 
 if __name__ == "__main__":

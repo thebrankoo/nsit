@@ -22,6 +22,9 @@ def dump(fm):
         if k in OPTIONAL and fm.get(k) is None:
             continue
         lines.append(f"{k}: {json.dumps(fm.get(k), ensure_ascii=False)}")
+    for k in fm:  # keys someone added by hand are kept, after the known ones
+        if k not in KEYS:
+            lines.append(f"{k}: {json.dumps(fm[k], ensure_ascii=False)}")
     lines.append("---")
     return "\n".join(lines) + "\n\n" + render.body(fm)
 
@@ -88,7 +91,7 @@ def from_input(data, turn, lesson_id, time):
         "mode": "remind",
         "rule": rule,
         "why": why,
-        "source": _provenance(source, turn, time),
+        "source": _fill_source(source, turn, time),
         "scope": scope,
         "until": until,
         "anchors": anchors,
@@ -150,7 +153,7 @@ def _until(v, problems):
     return None
 
 
-def _provenance(source, turn, time):
+def _fill_source(source, turn, time):
     """Fill session, time and the person's exact words from the current turn's session state."""
     out = {"by": source["by"], "time": time, "session": None, "words": source["words"]}
     if turn:

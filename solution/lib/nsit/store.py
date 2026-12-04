@@ -123,6 +123,14 @@ class Store:
         _write_atomic(path, lessonfmt.dump(fm))
         return path
 
+    def rerender(self, path, fm):
+        """Regenerate a lesson's body from its frontmatter if it drifted, and log that. True if rewritten."""
+        if path.read_text(encoding="utf-8") == lessonfmt.dump(fm):
+            return False
+        self.write_lesson(fm, path)
+        self.append_log({"action": "render", "id": fm["id"]})
+        return True
+
     def append_log(self, entry):
         self.ensure()
         with open(self.log_file, "a", encoding="utf-8") as fh:

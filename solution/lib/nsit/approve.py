@@ -13,7 +13,7 @@ approved. Allowed shapes:
 import os
 import re
 
-SUBCOMMANDS = {"add", "update", "skip", "end", "list", "fix-instructions", "help"}
+SUBCOMMANDS = {"add", "list", "help"}  # the ones the CLI has; later tickets add theirs
 _ARG = r"(?:--?[A-Za-z][\w-]*(?:=[\w.:/@+-]+)?|[A-Za-z0-9][\w.:/@+-]*)"
 _HEAD = re.compile(
     r"^(?P<prog>\S+|'[^']+'|\"[^\"$`\\]+\")"

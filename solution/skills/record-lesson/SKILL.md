@@ -37,7 +37,7 @@ nsit add <<'EOF'
 EOF
 ```
 
-If `nsit` is not found, use the full path `"${CLAUDE_PLUGIN_ROOT}/bin/nsit"` in the same shape.
+If the shell says `nsit` is not found, don't work around it: tell the person the plugin's `bin/` folder is not on the PATH.
 
 Fields:
 

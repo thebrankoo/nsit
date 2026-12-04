@@ -1,14 +1,14 @@
 """Renderer: lesson bodies, one-line lessons, and the session-start digest."""
+from . import lesson as lessonfmt
 
-LINE_MAX = 180          # one lesson line
-DIGEST_LINES = 8        # always-on lesson lines at session start, count line included
-DIGEST_CHARS = 1500     # about this many characters for those lines
+LINE_MAX = 160          # one lesson line
+DIGEST_LINES = 8        # the whole session-start output, instruction and count line included
+DIGEST_CHARS = 1500     # likewise
 
 STANDING_INSTRUCTION = (
-    "[nsit] Never Say It Twice keeps this project's lessons in .claude/nsit/lessons/. When the person states a "
-    "decision, convention, correction or temporary rule meant to outlast this task, or a command fails and you "
-    "find the way that works, record it as a lesson in the same turn: run `nsit add` with the lesson as JSON on "
-    "stdin (the record-lesson skill has the exact form). One-off requests for the current task are not lessons."
+    "[nsit] When the person states a decision, convention, correction or temporary rule meant to outlast this "
+    "task, or you find the working way after a failed command, record it as a lesson in the same turn with "
+    "`nsit add` (exact form: the record-lesson skill). One-off requests for the current task are not lessons."
 )
 
 
@@ -29,27 +29,29 @@ def one_line(fm):
 
 
 def session_start(always_on):
-    """The standing instruction, then the always-on lessons as one line each, capped."""
-    out = [STANDING_INSTRUCTION]
+    """The standing instruction, then the always-on lessons as one line each. The whole output stays within
+    DIGEST_LINES lines and DIGEST_CHARS characters; lessons that don't fit become one count line."""
     if not always_on:
-        return "\n".join(out)
-    out.append("Always-on lessons for this project (follow them):")
+        return STANDING_INSTRUCTION
+    head = STANDING_INSTRUCTION + " Always-on lessons for this project, follow them:"
     lines = [one_line(fm) for fm in always_on]
-    if len(lines) <= DIGEST_LINES and len("\n".join(lines)) <= DIGEST_CHARS:
-        shown = lines
-    else:  # keep room for the count line
-        shown, used = [], 0
-        for line in lines[: DIGEST_LINES - 1]:
-            if used + len(line) + 1 > DIGEST_CHARS - LINE_MAX:
-                break
-            shown.append(line)
-            used += len(line) + 1
-    out.extend(shown)
-    hidden = len(lines) - len(shown)
-    if hidden:
-        out.append(f"- …and {hidden} more always-on lessons: run `nsit list` to see them. Scope some of them "
-                   f"to paths or tasks so they stop crowding every session.")
-    return "\n".join(out)
+
+    def fits(body):
+        return 1 + len(body) <= DIGEST_LINES and len("\n".join([head, *body])) <= DIGEST_CHARS
+
+    if fits(lines):
+        return "\n".join([head, *lines])
+    shown = []
+    for line in lines:
+        if not fits(shown + [line, _count_line(len(lines) - len(shown) - 1)]):
+            break
+        shown.append(line)
+    return "\n".join([head, *shown, _count_line(len(lines) - len(shown))])
+
+
+def _count_line(hidden):
+    return (f"- …and {hidden} more always-on lessons: run `nsit list` to see them. "
+            f"Scope some to paths or tasks so they stop crowding every session.")
 
 
 def _source(src):
@@ -66,7 +68,7 @@ def _scope(scope):
     for key, label in (("paths", "Paths"), ("commands", "Commands"), ("tasks", "Tasks")):
         if scope.get(key):
             parts.append(f"{label}: " + ", ".join(f"`{x}`" for x in scope[key]))
-    if not scope.get("paths") and not scope.get("tasks"):
+    if lessonfmt.is_always_on({"scope": scope}):
         parts.insert(0, "Everywhere in this project (always-on, shown at every session start).")
     return "\n".join(parts)
 
@@ -75,6 +77,6 @@ def _until(until):
     if not until:
         return "No end condition: it applies until it is ended or replaced."
     if until.get("kind") == "text":
-        return f"{until.get('text')} (checked by Claude, who ends it with `nsit end`)"
+        return f"{until.get('text')} (the plugin can't check this itself; Claude ends the lesson when it holds)"
     detail = {k: v for k, v in until.items() if k != "kind"}
     return f"{until.get('kind')}: " + ", ".join(f"{k} {v}" for k, v in detail.items())

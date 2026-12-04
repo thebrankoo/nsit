@@ -35,12 +35,14 @@ def _context(event, text):
 
 
 def session_start(payload, store):
+    # Compaction happens mid-session: keep the current turn so a lesson recorded right after it still gets
+    # the person's words. Every other session start clears .state/ completely.
     keep = ("turn.json",) if payload.get("source") == "compact" else ()
     store.clear_state(keep=keep)
     _put_cli_on_path()
     always_on = []
     for path, fm in store.lessons():
-        _sync_body(path, fm)
+        store.rerender(path, fm)
         if fm.get("status") == "active" and lessonfmt.is_always_on(fm):
             always_on.append(fm)
     return _context("SessionStart", render.session_start(always_on))
@@ -70,13 +72,6 @@ HANDLERS = {
     "UserPromptSubmit": user_prompt_submit,
     "PreToolUse": pre_tool_use,
 }
-
-
-def _sync_body(path, fm):
-    """Lesson bodies are always generated from the frontmatter; rewrite one that drifted."""
-    want = lessonfmt.dump(fm)
-    if path.read_text(encoding="utf-8") != want:
-        path.write_text(want, encoding="utf-8")
 
 
 def _put_cli_on_path():

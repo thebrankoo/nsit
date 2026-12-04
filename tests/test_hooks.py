@@ -75,6 +75,7 @@ class AutoApprove(PluginTest):
             "/tmp/nsit add",
             "nsitx add",
             "NSIT=1 nsit add",
+            "nsit update",  # not built yet: approve only what exists
         ):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.decision(cmd))
@@ -157,25 +158,43 @@ class Digest(PluginTest):
     def lesson_lines(self, ctx):
         return [l for l in ctx.splitlines() if l.startswith("- ")]
 
-    def test_up_to_eight_always_on_lessons_are_all_shown(self):
-        self.add_many(8)
-        lines = self.lesson_lines(Session(self.project).start().context())
-        self.assertEqual(len(lines), 8)
+    def assert_within_caps(self, ctx):
+        self.assertLessEqual(len(ctx.splitlines()), 8, ctx)
+        self.assertLessEqual(len(ctx), 1500, ctx)
+
+    def test_a_few_always_on_lessons_are_all_shown(self):
+        self.add_many(7)
+        ctx = Session(self.project).start().context()
+        self.assert_within_caps(ctx)
+        lines = self.lesson_lines(ctx)
+        self.assertEqual(len(lines), 7)
         self.assertFalse(any("more always-on" in l for l in lines))
 
-    def test_more_than_eight_ends_with_a_count_line(self):
+    def test_the_rest_become_a_count_line(self):
         self.add_many(11)
-        lines = self.lesson_lines(Session(self.project).start().context())
-        self.assertEqual(len(lines), 8)
-        self.assertIn("4 more always-on lessons", lines[-1])
+        ctx = Session(self.project).start().context()
+        self.assert_within_caps(ctx)
+        lines = self.lesson_lines(ctx)
+        self.assertRegex(lines[-1], r"\d+ more always-on lessons")
         self.assertIn("nsit list", lines[-1])
+        shown = len(lines) - 1
+        self.assertIn(f"{11 - shown} more always-on lessons", lines[-1])
 
-    def test_long_lessons_stay_within_about_1500_characters(self):
+    def test_long_lessons_stay_within_the_caps(self):
         self.add_many(8, rule_len=400)
-        lines = self.lesson_lines(Session(self.project).start().context())
-        self.assertEqual(len(lines), 8)
-        self.assertLessEqual(len("\n".join(lines)), 1500)
-        self.assertTrue(all(len(l) <= 200 and l.endswith("…") for l in lines))
+        ctx = Session(self.project).start().context()
+        self.assert_within_caps(ctx)
+        lines = self.lesson_lines(ctx)
+        self.assertRegex(lines[-1], r"\d+ more always-on lessons")
+        self.assertTrue(all(l.endswith("…") for l in lines[:-1]))
+
+    def test_commands_only_lessons_count_as_always_on_everywhere(self):
+        s = Session(self.project)
+        s.start()
+        s.say("use pnpm")
+        s.add(lesson(rule="Use pnpm, not npm.", scope={"commands": ["^npm "]}))
+        self.assertIn("Use pnpm, not npm.", Session(self.project).start().context())
+        self.assertIn("always-on", self.project.nsit("list").out)
 
 
 class PluginLayout(unittest.TestCase):

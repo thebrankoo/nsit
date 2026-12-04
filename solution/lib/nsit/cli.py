@@ -70,5 +70,6 @@ def list_(store, stdout):
     for fm in active:
         scope = fm.get("scope") or {}
         named = "; ".join(f"{k}: {', '.join(scope[k])}" for k in ("paths", "commands", "tasks") if scope.get(k))
-        stdout.write(f"{fm['id']} [{fm.get('mode')}] {fm['rule']} ({named or 'always-on'})\n")
+        where = "; ".join(x for x in ("always-on" if lessonfmt.is_always_on(fm) else "", named) if x)
+        stdout.write(f"{fm['id']} [{fm.get('mode')}] {fm['rule']} ({where})\n")
     return 0
