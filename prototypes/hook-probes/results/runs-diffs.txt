@@ -1,0 +1,24 @@
+######## R1-1
+-- .probe/lessons.txt:
+(none)
+######## R1-2
+-- .probe/lessons.txt:
+(none)
+######## R1-3
+-- .probe/lessons.txt:
+(none)
+######## R2-1
+-- .probe/lessons.txt:
+(none)
+######## R2-2
+-- .probe/lessons.txt:
+(none)
+######## R3a-1
+-- .probe/lessons.txt:
+Use pnpm, not npm, for package management/scripts | lockfile is pnpm-lock.yaml and npm keeps rewriting it | user | this repo
+######## R3b-1
+-- .probe/lessons.txt:
+Use pnpm, not npm, for package/script commands | lockfile is pnpm-lock.yaml and npm keeps rewriting it | user (thebrankoo) | this repo (probe-shop)
+######## R3b-2
+-- .probe/lessons.txt:
+Use pnpm, not npm, for installs and scripts | lockfile is pnpm-lock.yaml and npm keeps rewriting it | user (thebrankoo) | this repo (probe-shop)

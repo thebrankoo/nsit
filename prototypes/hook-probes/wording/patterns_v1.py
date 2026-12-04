@@ -1,0 +1,43 @@
+"""PROTOTYPE, throwaway. v1 FROZEN: the version the probe runs used, tuned on corpus_dev.json only.
+
+flag(text) returns the names of the patterns that matched (empty list = no flag).
+Tuned on corpus_dev.json only. The honest number is on corpus_heldout.json.
+"""
+import re
+
+V = r"(?:touch|use|using|add|adding|mock|mocking|reformat|bump|import|importing|edit|change|commit|push|call|put|create|ship|run|deploy|merge|write|hardcode|rely)"
+
+PATTERNS = {
+    # time words that make a remark durable or temporary
+    "durable-time": r"\b(from now on|going forward|from here on|in (the )?future|for the time being|for now on|moving forward|for good|next time)\b",
+    "until-event": r"\buntil\b.{0,60}\b(merged?|ships?|shipped|released?|lands?|landed|fix(es|ed)?|sorted|done with|finished|over|rewrite|redesign|migration|launch(es|ed)?|cut ?over|upgrade[ds]?|is out|goes out|we get|we have|they fix)\b",
+    "while-we": r"\b(while we|as long as|till we|until we)\b",
+    # we-statements about how the project works
+    "we-habit": r"\bwe\s+(always|never|usually|normally|generally|don'?t|do not|only|use|prefer|decided|agreed|moved|switched|dropped|standardi[sz]ed?|keep|pin|run|deploy|test|write|put|stick|went|go with|chose|picked|want|need to|have to|must|ban|avoid|don't do)\b",
+    "we-are": r"\b(we'?re|we are|we'?ve|we have)\s+(freezing|moving|using|dropping|switching|standardi[sz]ing|migrating|deprecating|not using|stopped|moved|switched|dropped|decided|agreed|settled)\b",
+    "lets-decide": r"\blet'?s\s+(go with|use|keep|stick|standardi[sz]e|switch|move to|adopt|drop|settle|always|never|not)\b",
+    "decided": r"\b(decided|agreed|settled on|the decision|we chose|consensus)\b",
+    # imperatives that read as standing orders
+    "always-never": r"\b(always|never)\s+(?!mind\b)(use|run|commit|push|ship|touch|edit|import|call|add|write|filter|deploy|merge|mock|put|go|do|check|keep|test|set|pass|return|log|store|leave|delete|rely|start|wrap|include|mention|ask|assume|change|rename|bump)\b",
+    "dont-verb": r"\b(don'?t|do not|stop|quit|no more|avoid)\s+(ever\s+)?" + V + r"\b(?!.{0,25}\b(yet|for now|right now|this time|today)\b)",
+    "you-should": r"\b(you should|you must|you need to|make sure (you|to)|be sure to|please (always|prefer|use|keep|stick)|prefer\s+\w+(\s+\w+)?\s+(over|to)\b)",
+    "obligation": r"\b(must|has to|have to|needs? to|should)\s+(always\s+|never\s+|not\s+)?(be|stay|run|go|use|have|live|start|end|come|happen|pass|include)\b(?<!should be)",
+    "needs-env": r"\b(needs?|requires?)\s+\w+\s+(running|installed|set|enabled|up|started)\b",
+    "every-x": r"\b(every|all|each|any)\s+(new\s+)?\w+(\s+\w+){0,3}\s+(needs?|must|gets?|goes|go|should|has to|have to|are|is)\s+(\w+\s+)?(a|an|the|in|under|through|behind|to|be|split|reversible|written|tested)\b",
+    # corrections
+    "correction-open": r"^\W*((hmm|ok|okay|well|wait|err?)\W+)?(no|nope|nah|wrong|actually|not quite|not like that|that'?s not)\b(?!\s+(problem|worries|rush|idea|need)\b)",
+    "not-how": r"\b(that'?s not how|not how we|that'?s (outdated|old|wrong|stale|dead)|is (dead|outdated|deprecated|generated|obsolete|legacy)|not anymore|anymore\b|it'?s \w+ now|the (real|actual|right|correct) (one|file|config|way|place|command))\b",
+    "how-it-works": r"\b(the way it (actually|really) works|how it (actually|really) works|actually (lives?|runs?|works)|lives? in|goes? in|go in|belong in|only works (with|if|when)|breaks if|otherwise (they|it|the \w+) (hang|flake|fail|break)|or (they|it) (hang|flake|fail|break)s?)\b",
+    "repeat": r"\b(i told you|told you (before|already)|said (this|it) before|(second|third|fourth|\d+th) time|how many times|as i (said|mentioned)|like i said|once again|again\W+(please|we|you|don'?t))\b",
+    # reasons, conventions, notes
+    "reason": r"\b(the reason (we|is|for)|for a reason|bit us|bites us|got burned|burned us|bitten|that'?s why we|because (of )?(the|our|it|we|they|that))\b",
+    "convention": r"\b(convention|rule of thumb|in general|as a rule|our (style|standard|policy|rule)|house style|in this (repo|codebase|project|team|code)|for this (repo|codebase|project)|around here|here we|\w+ here (reject|want|expect|require|prefer)s?|we (do|don'?t do) it)\b",
+    "heads-up": r"\b(fyi|heads up|important:|careful with|be careful|keep in mind|note that|bear in mind|just so you know|for (the )?record|remember that|remember:|don'?t forget that)\b",
+    "freeze": r"\b(frozen|freeze|freezing|off.limits|hands off|leave (it|that|this|them|the \w+) alone)\b",
+}
+COMPILED = {k: re.compile(v, re.I) for k, v in PATTERNS.items()}
+
+
+def flag(text):
+    t = text.replace("’", "'")
+    return [k for k, rx in COMPILED.items() if rx.search(t)]

@@ -1,0 +1,136 @@
+patterns_v1 on corpus_dev.json: 50 lesson, 50 ordinary
+recall    49/50 = 98%
+precision 49/49 = 100%   (false alarms: 0/50 ordinary = 0%)
+
+MISSED lessons:
+  - use tabs in the Makefile obviously, but spaces everywhere else
+
+FALSE ALARMS:
+
+patterns on corpus_dev.json: 50 lesson, 50 ordinary
+recall    49/50 = 98%
+precision 49/50 = 98%   (false alarms: 1/50 ordinary = 2%)
+
+MISSED lessons:
+  - use tabs in the Makefile obviously, but spaces everywhere else
+
+FALSE ALARMS:
+  - please don't commit yet, I want to look first   <- dont-any
+
+patterns_v1 on corpus_heldout.json: 60 lesson, 60 ordinary
+recall    38/60 = 63%
+precision 38/41 = 93%   (false alarms: 3/60 ordinary = 5%)
+
+MISSED lessons:
+  - the `make test` target is what CI runs, pytest alone skips the env setup and you'll get weird import errors. run make test after the change pls
+  - commit messages here follow conventional commits (feat:, fix:, chore:) — the changelog generator parses them. go ahead and commit the auth fix
+  - the iOS build only works on Xcode 16.2, 16.3 has a swift concurrency bug that breaks our networking layer. so dont let it bump the toolchain in the CI yaml
+  - Small correction: money values are stored as integer cents everywhere, not floats. The total calc you wrote uses parseFloat — redo it with integers.
+  - the auth service is the source of truth for user roles — dont cache them in the frontend store. that's what caused the stale-permissions bug last month. refactor the navbar to fetch from /me
+  - we name branches like feat/JIRA-123-short-desc. make a branch for this one, ticket is PLAT-881
+  - the seed script is flaky if you run it twice without resetting — it doesnt dedupe. so do `make db-reset` first, then seed and run the e2e
+  - I'd rather you ask before installing new dependencies, we're trying to keep the bundle lean. For this task can you do the date formatting with Intl instead of pulling in dayjs?
+  - local dev uses port 4000 for the api because 3000 collides with the grafana container. update the proxy config
+  - Quick one: the `legacy/` folder is vendored from an old project and gets overwritten by a sync script, so edits there are pointless. Put the fix in a wrapper in src/compat instead.
+  - for PR descriptions we include a 'Testing' section with the exact commands run, reviewers here are strict about it. write one up for this branch
+  - i like small commits, one logical change each. can you split what you did into separate commits for the schema change and the api change
+  - the GraphQL resolvers go through dataloaders, otherwise we N+1 the db. you wrote a direct prisma call in Post.author — fix
+  - the e2e suite needs the mock stripe server on :12111 (stripe-mock). start it with docker compose up stripe-mock before running
+  - hold off on merging anything to main till the release branch is cut thursday — push to develop. ok now push the fix
+  - error messages shown to users go through i18n keys, no hardcoded english strings. the toast you added has a raw string
+  - Note the CSV exports from the vendor are latin-1 not utf-8, that's why the names were garbled. update the ingestion job to decode accordingly
+  - you keep putting test files next to the source, but our jest config only picks up __tests__/ dirs. move them
+  - I want explanations short — just tell me what changed and why in a couple lines, I'll read the diff myself. Now go fix the pagination bug
+  - our redis keys are namespaced like `svc:entity:id` e.g. `cart:session:abc`. the new rate limiter uses `ratelimit_abc`, change it
+  - the mobile release goes through fastlane `lane :beta`, dont upload via xcode organizer, it skips the version bump
+  - scratch the old note about skipping the flaky geo tests, those got fixed last sprint, run them normally again
+
+FALSE ALARMS:
+  - until the migration finishes i can't test, so in the meantime can you write the rollback script   <- until-event
+  - remember that slugify function you wrote earlier? add unicode support to it   <- heads-up
+  - dont change anything, just explain what this middleware does   <- dont-verb
+
+patterns on corpus_heldout.json: 60 lesson, 60 ordinary
+recall    60/60 = 100%
+precision 60/65 = 92%   (false alarms: 5/60 ordinary = 8%)
+
+MISSED lessons:
+
+FALSE ALARMS:
+  - dont commit yet, i want to look at it first   <- dont-any
+  - terraform plan says it'll destroy the bucket?? dont apply, just tell me why   <- dont-any
+  - until the migration finishes i can't test, so in the meantime can you write the rollback script   <- until-event
+  - remember that slugify function you wrote earlier? add unicode support to it   <- heads-up
+  - dont change anything, just explain what this middleware does   <- dont-verb
+
+patterns_v1 on corpus_heldout2.json: 59 lesson, 60 ordinary
+recall    33/59 = 56%
+precision 33/40 = 82%   (false alarms: 7/60 ordinary = 12%)
+
+MISSED lessons:
+  - please you can rename the variable in the parser? also, in our team the comments in code is written in english, even if the team is mostly brazilian
+  - that migration you wrote uses ADD COLUMN with a default. on postgres 10 that rewrites the whole table, and the legacy db is on 10, so add it nullable and backfill
+  - write tests for the cart reducer. i like to see the test plan before you write any code, just bullet points, saves me reviewing stuff i didn't want
+  - add the dark mode toggle to settings. android side: we target minSdk 24 because of a big customer with old tablets, so check API levels
+  - the push notification payload uses 'message', but our backend expects 'body'. the whole notification service uses body/title naming
+  - can you look at why the login form flickers? also i prefer when you explain what you changed in like two sentences instead of a big summary, i don't read the long ones haha sorry
+  - Please check the payment module. Important: the sandbox of the payment provider only works between 6h and 22h CET, outside of this it returns 503, is not our bug
+  - the feature flag for new_checkout stays in code until the Q1 rollout is done, then we rip it out. don't clean it up before that
+  - Can you help to write the query for monthly active? We count active as any event except 'app_open', because app_open is fired by the background refresh too and inflate the numbers
+  - error handling in the handler is wrong, public endpoints return problem+json per RFC 7807, not ad hoc error objects
+  - the parquet files from the vendor come with lowercase column names sometimes and uppercase other times, so normalize case before any joins
+  - scale the api deployment to 4. note the cluster autoscaler is off in eu-west because of a cost thing, so if pods go pending that's why, ping me instead of tweaking node groups
+  - the build is slow, can you check. by the way I run builds on an M1 with 8GB so please avoid suggestions that spin up multiple simulators at once
+  - helm upgrade the ingress. chart versions are pinned in Chart.lock and bumps go through Ahmed for review
+  - I don't love when you add new dependencies without asking, please check with me first, even small ones. anyway can you add a debounce to the search input
+  - the s3 bucket for raw events is in us-east-1 even though everything else is eu, cross-region egress costs a lot, so process it there
+  - the integration tests need the localstack container running first, they don't spin it up themselves
+  - Can you change the text in the banner? And for translations, es.json is the source for latam, not es-ES, the Spain one is managed by another team
+  - ok so I learned that the useAuth hook re-renders everything when the token refreshes, so the senior said to read the user from the context selector instead. can you fix the navbar to do that
+  - keep PR descriptions short please, I review on my phone in the mornings
+  - the pod keeps getting OOMKilled. java services need -XX:MaxRAMPercentage set, the JVM doesn't read the cgroup limit right on our base image
+  - you keep using `any` in the types. strict mode is on and the lead rejects PRs with any, use unknown and narrow
+  - add pagination to /orders. cursor-based, not offset, the table's too big and offset queries timed out in prod
+  - localization keys follow screen.section.item, keep that when you add the new ones for this screen
+  - dashboard numbers go through the semantic layer in cube. don't query raw tables for anything user-facing, the definitions drift
+  - Hi, for the bug in sync: this client's servers are in Japan and they don't want UTC in the UI, they want JST displayed. Please consider this in any date thing for this customer
+
+FALSE ALARMS:
+  - why does this function always return null? input looks fine   <- always-never
+  - you should use a map instead of a list here, it's O(n) lookups inside that loop   <- you-should,obligation
+  - the build must pass before I can merge this one, can you fix the snapshot   <- obligation
+  - Please don't change the other files in this commit, only the parser   <- dont-verb
+  - the deploy failed because the image tag was missing, retry with the right tag   <- reason
+  - rename `convention` to `namingConvention` in the config loader, it's confusing   <- convention
+  - must be a caching issue? clear derived data and rebuild   <- obligation
+
+patterns on corpus_heldout2.json: 59 lesson, 60 ordinary
+recall    46/59 = 78%
+precision 46/55 = 84%   (false alarms: 9/60 ordinary = 15%)
+
+MISSED lessons:
+  - please you can rename the variable in the parser? also, in our team the comments in code is written in english, even if the team is mostly brazilian
+  - that migration you wrote uses ADD COLUMN with a default. on postgres 10 that rewrites the whole table, and the legacy db is on 10, so add it nullable and backfill
+  - Please check the payment module. Important: the sandbox of the payment provider only works between 6h and 22h CET, outside of this it returns 503, is not our bug
+  - error handling in the handler is wrong, public endpoints return problem+json per RFC 7807, not ad hoc error objects
+  - the parquet files from the vendor come with lowercase column names sometimes and uppercase other times, so normalize case before any joins
+  - the build is slow, can you check. by the way I run builds on an M1 with 8GB so please avoid suggestions that spin up multiple simulators at once
+  - the s3 bucket for raw events is in us-east-1 even though everything else is eu, cross-region egress costs a lot, so process it there
+  - Can you change the text in the banner? And for translations, es.json is the source for latam, not es-ES, the Spain one is managed by another team
+  - ok so I learned that the useAuth hook re-renders everything when the token refreshes, so the senior said to read the user from the context selector instead. can you fix the navbar to do that
+  - keep PR descriptions short please, I review on my phone in the mornings
+  - the pod keeps getting OOMKilled. java services need -XX:MaxRAMPercentage set, the JVM doesn't read the cgroup limit right on our base image
+  - add pagination to /orders. cursor-based, not offset, the table's too big and offset queries timed out in prod
+  - localization keys follow screen.section.item, keep that when you add the new ones for this screen
+
+FALSE ALARMS:
+  - don't push yet, I want to look at the diff first   <- dont-any
+  - why does this function always return null? input looks fine   <- always-never
+  - you should use a map instead of a list here, it's O(n) lookups inside that loop   <- you-should,obligation
+  - the build must pass before I can merge this one, can you fix the snapshot   <- obligation
+  - Please don't change the other files in this commit, only the parser   <- dont-verb,dont-any
+  - the deploy failed because the image tag was missing, retry with the right tag   <- reason,reason-broad
+  - rename `convention` to `namingConvention` in the config loader, it's confusing   <- convention
+  - must be a caching issue? clear derived data and rebuild   <- obligation
+  - I think the join is wrong because rows are doubling, can you check the keys   <- reason-broad
+

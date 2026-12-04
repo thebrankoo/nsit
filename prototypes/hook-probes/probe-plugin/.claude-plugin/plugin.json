@@ -1,0 +1,5 @@
+{
+  "name": "nsit-hook-probe",
+  "version": "0.0.0",
+  "description": "PROTOTYPE, throwaway. Logs every hook payload and plants observable rules to answer four hook-behaviour questions."
+}

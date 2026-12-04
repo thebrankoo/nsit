@@ -1,0 +1,26 @@
+haiku on corpus_dev.json: 50 lesson, 50 ordinary, 0 errors
+recall    49/50 = 98%
+precision 49/50 = 98%   (false alarms: 1/50 = 2%)
+latency   median 657 ms, p90 736 ms per call; cost $0.018 total
+
+MISSED:
+  - leave that page alone until the redesign is merged
+
+FALSE ALARMS:
+  - remember to show me the plan before you change anything
+haiku on corpus_heldout.json: 60 lesson, 60 ordinary, 0 errors
+recall    60/60 = 100%
+precision 60/60 = 100%   (false alarms: 0/60 = 0%)
+latency   median 777 ms, p90 958 ms per call; cost $0.025 total
+
+MISSED:
+
+FALSE ALARMS:
+haiku on corpus_heldout2.json: 59 lesson, 60 ordinary, 0 errors
+recall    59/59 = 100%
+precision 59/59 = 100%   (false alarms: 0/60 = 0%)
+latency   median 790 ms, p90 1012 ms per call; cost $0.025 total
+
+MISSED:
+
+FALSE ALARMS:
