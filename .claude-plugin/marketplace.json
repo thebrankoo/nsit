@@ -1,11 +1,16 @@
 {
   "name": "never-say-it-twice",
-  "owner": { "name": "thebrankoo" },
+  "owner": {
+    "name": "thebrankoo"
+  },
   "plugins": [
     {
       "name": "never-say-it-twice",
       "source": "./solution",
-      "description": "My entry for the Never say it twice challenge."
+      "description": "Never Say It Twice: keeps what you tell Claude once (decisions, corrections, failures) as lessons and brings them back where and when they apply."
     }
-  ]
+  ],
+  "metadata": {
+    "description": "Never Say It Twice: a Claude Code plugin that keeps what you tell Claude once and brings it back where it applies."
+  }
 }
