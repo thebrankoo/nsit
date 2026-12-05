@@ -29,7 +29,7 @@ class GateTest(PluginTest):
             self.assertEqual(self.s.add(data).code, 0)
         if mode != "remind":
             for f in self.project.lesson_files():
-                self.project.set_mode(f.name.split("-")[0] + "-" + f.name.split("-")[1], mode)
+                self.project.set_mode("-".join(f.name.split("-")[:2]), mode)
 
     def existing(self, rel):
         path = self.project.root / rel

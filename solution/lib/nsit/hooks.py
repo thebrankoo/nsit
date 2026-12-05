@@ -48,12 +48,16 @@ def _agent(payload):
     return agent_id if isinstance(agent_id, str) and agent_id else None
 
 
+def _ranked(store, matches):
+    """The active lessons for which `matches(fm)` holds, most enforced first."""
+    return sorted(((p, fm) for p, fm in store.lessons() if fm.get("status") == "active" and matches(fm)),
+                  key=lambda item: (lessonfmt.mode_rank(item[1]), str(item[1].get("id"))))
+
+
 def _inject(event, kind, payload, store, matches):
     """Bring up the active lessons for which `matches(fm)` holds: those this agent has not seen yet, most
     enforced first, at most INJECT_MAX. Say nothing if there are none."""
-    ranked = sorted(((p, fm) for p, fm in store.lessons()
-                     if fm.get("status") == "active" and matches(fm)),
-                    key=lambda item: (lessonfmt.mode_rank(item[1]), str(item[1].get("id"))))
+    ranked = _ranked(store, matches)
     shown = store.show_once(_agent(payload), ranked, render.INJECT_MAX)
     return _context(event, render.injection(kind, shown)) if shown else None
 
@@ -173,11 +177,8 @@ def _gate(tool, payload, store):
     if rel is None:
         return None
     new_file = tool == "Write" and not os.path.lexists(store.root / rel)
-    ranked = sorted(((p, fm) for p, fm in store.lessons()
-                     if fm.get("status") == "active"
-                     and (new_file or fm.get("mode") in GATED_MODES)
-                     and scope.path_in_scope(rel, (fm.get("scope") or {}).get("paths") or [])),
-                    key=lambda item: (lessonfmt.mode_rank(item[1]), str(item[1].get("id"))))
+    ranked = _ranked(store, lambda fm: (new_file or fm.get("mode") in GATED_MODES)
+                     and scope.path_in_scope(rel, (fm.get("scope") or {}).get("paths") or []))
     shown = store.show_once(_agent(payload), ranked, len(ranked))  # no cap: the retry has to be allowed
     if not shown:
         return None
