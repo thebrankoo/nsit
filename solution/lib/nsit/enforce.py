@@ -2,7 +2,8 @@
 
 The plugin only judges what it can check, so a violation is never a guess:
   - a command breaks a lesson whose command regex it matches (and, if the lesson has a target, whose target
-    rule it breaks);
+    rule it breaks); a lesson learned from a failed command is broken only by repeating that command, never by
+    a variant of the command that worked;
   - an edit breaks a lesson whose path scope covers it and whose target rule it breaks, or, if the lesson has
     no target, whose rule is to leave those paths alone ("Do not change files in ...");
   - a message that says the lesson again, or complains that it was not followed, breaks it too.
@@ -80,8 +81,22 @@ def command_violates(fm, command):
         return False  # a path lesson says nothing about commands
     if fm.get("target") and fm.get("polarity"):
         return _breaks_target(fm, [("", command)], command=True)
-    worked = (fm.get("evidence") or {}).get("worked")  # a lesson learned from a failure knows what works
-    return bool(commands) and " ".join(command.split()) != " ".join((worked or "").split())
+    if not commands:
+        return False
+    failed = (fm.get("evidence") or {}).get("command")
+    if not failed:
+        return True  # no failure behind it: every command the regex matches breaks it
+    return _squash(scope.main_part(failed)) in _parts_run(command)
+
+
+def _squash(text):
+    return " ".join(text.split())
+
+
+def _parts_run(command):
+    """The parts of a Bash `command` that run something (the `cd` parts skipped), each without its `FOO=1 sudo`
+    in front and with its spaces squashed."""
+    return {_squash(scope.without_prefix(p)) for p in scope.command_parts(command) if not re.match(r"cd(\s|$)", p)}
 
 
 def violated_by_edit(store, lessons, tool, tool_input, cwd):
