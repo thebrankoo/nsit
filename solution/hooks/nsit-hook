@@ -1,0 +1,5 @@
+#!/bin/sh
+# Entry point for every hook event. Never breaks a session: without python3 it exits 0 silently,
+# and the dispatcher itself exits 0 on any error.
+command -v python3 >/dev/null 2>&1 || exit 0
+exec python3 "${0%/*}/dispatch.py" 2>/dev/null

@@ -1,0 +1,148 @@
+"""The store: everything the plugin keeps, all inside the project under `.claude/nsit/`.
+
+    lessons/<id>-<slug>.md   one file per active or stale lesson (committed)
+    log.jsonl                append-only change history (committed)
+    .state/                  session scratch, gitignored, cleared at session start
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import lesson as lessonfmt
+
+STORE_DIR = Path(".claude") / "nsit"
+GITIGNORE = ".state/\n"
+
+
+def now():
+    """Current UTC time as ISO 8601 with Z. NSIT_NOW sets the clock (tests, reproducible runs)."""
+    fixed = os.environ.get("NSIT_NOW")
+    if fixed:
+        return fixed
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def root_for_hook(payload):
+    """The project a hook runs for, or None if it can't be found."""
+    for cand in (os.environ.get("CLAUDE_PROJECT_DIR"), payload.get("cwd")):
+        if cand and Path(cand).is_dir():
+            return Path(cand)
+    return None
+
+
+def root_for_cli(cwd=None):
+    """The project the CLI runs in: CLAUDE_PROJECT_DIR, else the nearest folder up holding a store,
+    else the git top level, else the current folder."""
+    env = os.environ.get("CLAUDE_PROJECT_DIR")
+    if env and Path(env).is_dir():
+        return Path(env)
+    here = Path(cwd or os.getcwd()).resolve()
+    for d in (here, *here.parents):
+        if (d / STORE_DIR).is_dir():
+            return d
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=here, capture_output=True,
+                             text=True, timeout=5)
+        if top.returncode == 0 and top.stdout.strip():
+            return Path(top.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return here
+
+
+class Store:
+    def __init__(self, root):
+        self.root = Path(root)
+        self.dir = self.root / STORE_DIR
+        self.lessons_dir = self.dir / "lessons"
+        self.state_dir = self.dir / ".state"
+        self.log_file = self.dir / "log.jsonl"
+
+    # --- setup and session state ----------------------------------------------------------------
+
+    def ensure(self):
+        self.lessons_dir.mkdir(parents=True, exist_ok=True)
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        gi = self.dir / ".gitignore"
+        if not gi.exists() or ".state/" not in gi.read_text().split():
+            gi.write_text(GITIGNORE)
+
+    def clear_state(self, keep=()):
+        if self.state_dir.is_dir():
+            for f in self.state_dir.iterdir():
+                if f.name in keep:
+                    continue
+                if f.is_dir():
+                    shutil.rmtree(f, ignore_errors=True)
+                else:
+                    f.unlink(missing_ok=True)
+        self.ensure()
+
+    def write_turn(self, turn):
+        self.ensure()
+        _write_atomic(self.state_dir / "turn.json", json.dumps(turn))
+
+    def read_turn(self):
+        try:
+            return json.loads((self.state_dir / "turn.json").read_text())
+        except (OSError, ValueError):
+            return None
+
+    # --- lessons --------------------------------------------------------------------------------
+
+    def lessons(self):
+        """Every lesson file in lessons/ (not the archive), parsed; unreadable files are skipped."""
+        out = []
+        if not self.lessons_dir.is_dir():
+            return out
+        for f in sorted(self.lessons_dir.glob("*.md")):
+            try:
+                fm = lessonfmt.parse(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if fm.get("id"):
+                out.append((f, fm))
+        return out
+
+    def next_id(self):
+        top = 0
+        for f in self.dir.rglob("L-*.md") if self.dir.is_dir() else []:
+            m = re.match(r"L-(\d+)", f.name)
+            if m:
+                top = max(top, int(m.group(1)))
+        return f"L-{top + 1:04d}"
+
+    def write_lesson(self, fm, path=None):
+        """Write a lesson file; the body is always generated from the frontmatter."""
+        self.ensure()
+        path = path or self.lessons_dir / f"{fm['id']}-{_slug(fm['rule'])}.md"
+        _write_atomic(path, lessonfmt.dump(fm))
+        return path
+
+    def rerender(self, path, fm):
+        """Regenerate a lesson's body from its frontmatter if it drifted, and log that. True if rewritten."""
+        if path.read_text(encoding="utf-8") == lessonfmt.dump(fm):
+            return False
+        self.write_lesson(fm, path)
+        self.append_log({"action": "render", "id": fm["id"]})
+        return True
+
+    def append_log(self, entry):
+        self.ensure()
+        with open(self.log_file, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"time": now(), **entry}, ensure_ascii=False) + "\n")
+
+
+def _slug(text, n=6, max_len=48):
+    words = re.findall(r"[a-z0-9]+", text.lower())
+    return "-".join(words[:n])[:max_len].strip("-") or "lesson"
+
+
+def _write_atomic(path, text):
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
