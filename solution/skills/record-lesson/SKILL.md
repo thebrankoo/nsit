@@ -22,7 +22,7 @@ Don't record:
 
 - one-off requests for the current task: "don't worry about the tests for now", "make this one blue";
 - things the code or `CLAUDE.md` already says;
-- secret values. Refer to a secret ("the API key in `.env`"), never copy it.
+- secret values: keys, tokens, passwords, `.env` contents, `NAME=value` lines. Refer to the secret ("the API key in `.env`", "the DB password"), never copy it into any field, and never read session transcripts to find it.
 
 ## How
 
@@ -51,7 +51,7 @@ Fields:
   - `{"always": true}` only for a rule that truly applies everywhere in the project. Always-on lessons are shown at every session start, so keep them few.
 - `until` (optional): when it stops applying, as text (`"until the redesign is merged"`).
 
-If `nsit add` refuses, it says what is missing. Fix the JSON and run it again in the same turn.
+If `nsit add` refuses, it says what is missing. Fix the JSON and run it again in the same turn. A refusal that says a field "still looks like a secret" means a path, command, task or anchor holds one: describe it instead ("the deploy key file"). Anything secret-looking in `rule`, `why` or `words` is replaced by `[REDACTED:<kind>]` before it is kept.
 
 ## Examples
 
