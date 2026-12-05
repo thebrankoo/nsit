@@ -6,8 +6,8 @@ A lesson carries `violations`, an integer. It goes up when an action goes agains
 
 **What breaks a lesson**, judged on the action only (never on Claude's intent):
 
-- a Bash command matching the lesson's command regex (a lesson with a target also needs the target rule broken in the command);
-- a file change under the lesson's path scope when the lesson has a target and the change breaks it, or when it has no target and the rule says to leave the files alone ("do not change", "leave it alone", "frozen", "read-only"). A rule like "never use floats in `src/billing/`" is not checkable by path alone, so it starts in gate: only a target can be broken there. Without that, every edit in the folder would be a violation. A command that is the known fix of a lesson learned from a failure (`evidence.worked`) is never a violation of it;
+- a Bash command matching the lesson's command regex (a lesson with a target also needs the target rule broken in the command); a lesson learned from a failure (it has `evidence.command`) is broken only by repeating the failed command: one of the command's parts (without its `FOO=1 sudo` in front, `cd` parts skipped) equals it, so `npm test -- --run src/a.test.ts` is no repeat of a failed `npm test`, whether or not the fix (`evidence.worked`) is known;
+- a file change under the lesson's path scope when the lesson has a target and the change breaks it, or when it has no target and the rule says to leave the files alone ("do not change", "leave it alone", "frozen", "read-only"). A rule like "never use floats in `src/billing/`" is not checkable by path alone, so it starts in gate: only a target can be broken there. Without that, every edit in the folder would be a violation;
 - a lesson with no path or command scope but a target: any file change or command that breaks the target;
 - `forbid`: the new text (an edit's `new_string`, a Write's `content`, a command) contains the target. `require`: a command must contain it. A require is judged on commands only: an edit shows a fragment, and a whole file is no place to demand a phrase.
 

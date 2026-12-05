@@ -262,6 +262,68 @@ class Commands(Base):
         self.assertEqual(self.violations(), 0)
 
 
+class FailureLessonCommands(Base):
+    """Issue #25: only repeating the command that failed breaks a lesson learned from a failure."""
+    RULE = "Run the tests with npm test -- --run."
+
+    def learn(self, worked=True, **over):
+        self.s.bash_failed("npm test", error="Error: watch mode needs a terminal")
+        if worked:
+            self.s.bash_ok("npm test -- --run")
+        self.add({"rule": self.RULE, "why": "Plain npm test waits for a keypress.", "source": {"by": "failure"},
+                  "scope": {"commands": ["^npm test"]}, "from_failure": "F-0001", **over})
+        self.assertEqual(self.violations(), 0)
+
+    def test_the_working_command_with_an_argument_or_after_a_cd_is_no_violation(self):
+        self.learn()
+        self.s.bash_ok("npm test -- --run src/a.test.ts")
+        self.s.bash_ok("cd web && npm test -- --run")
+        self.s.bash_ok("FOO=1 npm test -- --run && echo done")
+        self.assertEqual((self.mode(), self.violations()), ("remind", 0))
+
+    def test_in_block_mode_the_working_command_goes_through_and_the_failed_one_is_refused(self):
+        self.learn(rule="Never run npm test without --run.")
+        self.assertEqual(self.mode(), "block")
+        self.assertIn("[nsit gate]", decision(self.s.pre_bash("npm test -- --run"))[1])  # shown once, as for any lesson
+        self.assertEqual(self.s.pre_bash("npm test -- --run src/a.test.ts").out, "")
+        self.assertEqual(self.s.pre_bash("cd web && npm test -- --run").out, "")
+        self.assertEqual(decision(self.s.pre_bash("npm test"))[0], "deny")
+        self.assertEqual(decision(self.s.pre_bash("cd web && npm test"))[0], "deny")
+
+    def test_repeating_the_failed_command_counts_alone_or_inside_a_longer_command(self):
+        self.learn()
+        self.s.bash_ok("npm test")
+        self.assertEqual(self.violations(), 1)
+        self.s.bash_ok("cd web && npm test && echo done")
+        self.assertEqual(self.violations(), 2)
+
+    def test_a_repeat_counts_behind_sudo_env_time_and_a_pipe_even_when_the_failed_command_had_one_too(self):
+        self.s.bash_failed("sudo FOO=1 npm  test", error="Error: watch mode needs a terminal")
+        self.add({"rule": self.RULE, "why": "Plain npm test waits for a keypress.", "source": {"by": "failure"},
+                  "scope": {"commands": ["^npm test"]}, "from_failure": "F-0001"})
+        for n, command in enumerate(["time nice npm test", "env A=1 npm test | tee out"], 1):  # two move it to block
+            self.s.bash_ok(command)
+            self.assertEqual(self.violations(), n, command)
+
+    def test_the_failed_command_with_an_argument_is_not_a_repeat(self):
+        self.learn()
+        self.s.bash_ok("npm test src/a.test.ts")
+        self.assertEqual(self.violations(), 0)
+
+    def test_without_a_known_working_command_only_the_failed_one_counts(self):
+        self.learn(worked=False)
+        self.s.bash_ok("npm test -- --run")
+        self.assertEqual(self.violations(), 0)
+        self.s.bash_ok("npm test")
+        self.assertEqual(self.violations(), 1)
+
+    def test_a_lesson_with_no_failure_behind_it_still_counts_every_match(self):
+        self.add(NO_NPM)
+        self.s.bash_ok("npm install a")
+        self.s.bash_ok("npm install a --save-dev")
+        self.assertEqual(self.violations(), 2)
+
+
 class RepeatedCorrections(Base):
     MONEY = lesson(rule="Keep money amounts as integer cents.", scope={"paths": ["src/billing/**"]},
                    target="parseFloat", polarity="forbid")
