@@ -7,7 +7,7 @@ A Claude Code plugin that keeps what a person tells Claude once (decisions, corr
 You tell Claude something once ("money is always integer cents", "never use `--no-verify`", "until the redesign is merged, leave `src/legacy/` alone") and the plugin keeps it as a **lesson**, then puts it in front of Claude again where and when it applies, in later sessions too.
 
 - **Catches** decisions and corrections in your messages (phrase patterns plus the background model check below), and commands that failed and then worked. Claude records each one with the `nsit` command; a lesson that was not recorded is kept as a draft.
-- **Shows** a lesson only where it applies: always-on lessons at session start (within 8 lines), the rest when Claude first touches a path, command or task in its scope.
+- **Shows** a lesson only where it applies: always-on lessons at session start and to every subagent when it starts (within 8 lines), the rest when Claude first touches a path, command or task in its scope.
 - **Enforces** it in three strengths: *remind* (shown), *gate* (the first in-scope edit is refused once, with the lesson as the reason) and *block* (an action that breaks a checkable rule is refused every time). A lesson broken a second time moves up a level.
 - **Keeps itself tidy**: refuses a lesson that contradicts or repeats another, ends a lesson when its end condition is met (branch merged, date, path appears or goes away), notices lessons and `CLAUDE.md` lines that name paths that no longer exist, and fixes a contradicting or moved `CLAUDE.md` line in place (never appending, and only with your approval of the edit).
 - **Never keeps a secret**: free text is redacted before it is written anywhere, and a lesson that still holds a secret is refused.
@@ -23,7 +23,7 @@ Needs Claude Code and `python3` on the PATH (without `python3` the hooks do noth
 
 Or from a shell: `claude plugin marketplace add thebrankoo/nsit --scope project` then `claude plugin install never-say-it-twice@never-say-it-twice --scope project`. To try a local clone instead, use its path in place of `thebrankoo/nsit`, or run `claude --plugin-dir /full/path/to/nsit/solution`.
 
-Then work as usual. There is nothing to configure: the hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PreCompact`, `Stop`) all go through one dispatcher, and two skills (`record-lesson`, `fix-instructions`) tell Claude how to record a lesson and how to repair instructions. Ask Claude to run `nsit list` to see what is kept; `nsit help` lists the other commands (`add`, `skip`, `discard`, `end`, `fix-instructions`).
+Then work as usual. There is nothing to configure: the hooks (`SessionStart`, `SubagentStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PreCompact`, `Stop`) all go through one dispatcher, and two skills (`record-lesson`, `fix-instructions`) tell Claude how to record a lesson and how to repair instructions. Ask Claude to run `nsit list` to see what is kept; `nsit help` lists the other commands (`add`, `skip`, `discard`, `end`, `fix-instructions`).
 
 ## What it writes, and where
 

@@ -105,12 +105,26 @@ def always_on_warning(count):
             f"Scope some to paths or tasks: run `nsit list` and ask Claude to narrow the ones that don't apply everywhere.")
 
 
+ALWAYS_ON_HEAD = "Always-on lessons for this project, follow them:"
+
+
 def session_start(always_on):
-    """The standing instruction, then the always-on lessons as one line each. The whole output stays within
-    DIGEST_LINES lines and DIGEST_CHARS characters; lessons that don't fit become one count line."""
+    """The standing instruction, then the always-on lessons as one line each (see _digest)."""
     if not always_on:
         return STANDING_INSTRUCTION
-    head = STANDING_INSTRUCTION + " Always-on lessons for this project, follow them:"
+    return _digest(STANDING_INSTRUCTION + " " + ALWAYS_ON_HEAD, always_on)
+
+
+def subagent_start(always_on):
+    """What a starting subagent gets: only the always-on lessons, one line each, with a header telling it to
+    follow them (see _digest). Empty when there are none. Recording lessons stays with the main agent."""
+    return _digest("[nsit] " + ALWAYS_ON_HEAD, always_on) if always_on else ""
+
+
+def _digest(head, always_on):
+    """`head`, then the always-on lessons as one line each. The whole output stays within DIGEST_LINES lines
+    and DIGEST_CHARS characters; lessons that don't fit become one count line. Shared by every event that
+    shows the always-on lessons, so the limits cannot drift apart."""
     lines = [one_line(fm) for fm in always_on]
 
     def fits(body):

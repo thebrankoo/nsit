@@ -105,6 +105,25 @@ def session_start(payload, store):
     return out
 
 
+def subagent_start(payload, store):
+    """A subagent starts with an empty context: give it the active always-on lessons, nothing else (no standing
+    instruction, no reports, no warning). Read-only, since subagents start in parallel: nothing is written, not
+    even the "shown" record, and a lesson that looks like it holds a secret is left out, not cleaned (session
+    start does that). Says nothing if there are none."""
+    always_on = []
+    for _, fm in store.lessons():
+        if fm.get("status") != "active" or not lessonfmt.is_always_on(fm):
+            continue
+        try:
+            if redact.clean(fm, free=lessonfmt.FREE_TEXT) != fm:
+                continue
+        except redact.SecretRefused:
+            continue
+        always_on.append(fm)
+    text = render.subagent_start(always_on)
+    return _context("SubagentStart", text) if text else None
+
+
 def _stale_report(store, session_start=True):
     """Look for lessons and instructions that name a path that moved or is gone (see stale.py) and say what was
     found. At session start every stale lesson is named; later only what changed since, and each instruction line once."""
@@ -378,6 +397,7 @@ def _gate(tool, payload, store):
 
 HANDLERS = {
     "SessionStart": session_start,
+    "SubagentStart": subagent_start,
     "UserPromptSubmit": user_prompt_submit,
     "PreToolUse": pre_tool_use,
     "PostToolUse": post_tool_use,
