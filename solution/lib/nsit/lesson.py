@@ -27,10 +27,6 @@ UNTIL_EXAMPLES = {"branch_merged": {"kind": "branch_merged", "branch": "feature/
                   "text": {"kind": "text", "text": "the redesign has shipped"}}
 UNTIL_EXAMPLE = ", ".join(json.dumps(UNTIL_EXAMPLES[k]) for k in sorted(UNTIL_EXAMPLES))
 
-EXAMPLE = ('{"kind": "branch_merged", "branch": "feature/redesign"}, {"kind": "date", "date": "2026-12-24"}, '
-                 '{"kind": "path_exists", "path": "docs/migration-done.md"}, {"kind": "path_missing", "path": "src/legacy"} '
-                 'or {"kind": "text", "text": "the redesign has shipped"}')
-
 EXAMPLE = ('{"rule": "...", "why": "...", "source": {"by": "user", "words": "<their words>"}, '
            '"scope": {"paths": ["src/billing/**"]}}')
 

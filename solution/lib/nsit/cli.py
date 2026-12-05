@@ -102,7 +102,7 @@ def add(store, args, stdin, stdout, stderr):
 
 
 def _option(args, flag):
-    """The value of `--flag "value"` or `--flag=value` when it is all of `args` (after any leading ids), else None."""
+    """The value of `--flag "value"` or `--flag=value` when `args` is exactly that, else None."""
     if len(args) == 2 and args[0] == flag:
         return args[1]
     if len(args) == 1 and args[0].startswith(flag + "="):
@@ -133,7 +133,7 @@ def end(store, args, stdout, stderr):
     if not (reason or "").strip():
         stderr.write(usage)
         return 2
-    found = next(((p, fm) for p, fm in store.lessons() if fm.get("id") == args[0] and fm.get("status") == "active"), None)
+    found = store.active_lesson(args[0])
     if found is None:
         stderr.write(f"nsit end: there is no active lesson {args[0]!r}. `nsit list` shows the active lessons.\n")
         return 2

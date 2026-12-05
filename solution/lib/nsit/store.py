@@ -165,6 +165,10 @@ class Store:
                 out.append((f, fm))
         return out
 
+    def active_lesson(self, lesson_id):
+        """(path, lesson) of the active lesson with this id, or None."""
+        return next(((p, fm) for p, fm in self.lessons() if fm.get("id") == lesson_id and fm.get("status") == "active"), None)
+
     def next_id(self):
         top = 0
         for f in self.dir.rglob("L-*.md") if self.dir.is_dir() else []:
