@@ -13,7 +13,7 @@ A failure is worth proposing as a lesson in three cases, and only these:
 import json
 import re
 
-from . import redact
+from . import redact, scope
 from .store import _locked, _write_atomic, now
 
 FILE = "failures.json"
@@ -22,14 +22,16 @@ MAX_KEPT = 50          # failures kept; the oldest go first
 RECENT = 5             # a success is compared with this many of the session's latest unresolved failures
 ERROR_MAX = 300
 COMMAND_MAX = 400
+RAW_MAX = 20000        # the most text looked at before redaction, so a pasted log can't slow a hook down
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _STATUS = re.compile(r"^exit code:? \d+$", re.I)
 _ERRORISH = re.compile(r"error|err!|fail|fatal|not found|no such|cannot|can't|denied|missing|invalid|unknown|"
                        r"unable|refused|timed out|traceback|exception|panic", re.I)
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./:@-]*")
-_ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-_WRAPPERS = {"sudo", "env", "time", "nice", "command", "exec"}
+# commands that only look at things: succeeding is no way of doing what a failed command tried
+_LOOKING = {"cat", "ls", "head", "tail", "less", "more", "grep", "rg", "echo", "pwd", "which", "type", "find",
+            "wc", "stat", "file", "diff", "tree", "printf", "test", "["}
 _FILLER = {"run", "exec", "x", "dlx", "the", "and"}  # words that say nothing about what a command does
 
 
@@ -41,8 +43,11 @@ def first_error_line(error):
     lines = [l for l in lines if not _STATUS.match(l)] or lines
     if not lines:
         return ""
-    line = next((l for l in lines if _ERRORISH.search(l)), lines[0])
-    return line if len(line) <= ERROR_MAX else line[: ERROR_MAX - 1].rstrip() + "…"
+    return next((l for l in lines if _ERRORISH.search(l)), lines[0])
+
+
+def _clip(text, n):
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
 def _squash(text):
@@ -56,10 +61,9 @@ def _fingerprint(command, error):
 
 
 def _words(command):
-    """The words of a command that say what it does: no flags, no env assignments, not the program itself."""
-    tokens = _WORD.findall(command)
-    while tokens and (_ASSIGN.match(tokens[0]) or tokens[0] in _WRAPPERS):
-        tokens.pop(0)
+    """The words of what a command does: those of its main part (not a `cd` before it, not `FOO=1` or `sudo`),
+    without flags and without the program itself."""
+    tokens = _WORD.findall(scope.main_part(command))
     return {t.lower() for t in tokens[1:] if not t.startswith("-") and t.lower() not in _FILLER}
 
 
@@ -68,16 +72,11 @@ def similar(failed, worked):
     a word with it (`test` in `npm test` and `vitest` in `pnpm vitest run`)."""
     if _squash(failed) == _squash(worked):
         return False
+    program = scope.main_part(worked).split()[:1]
+    if not program or program[0] in _LOOKING:
+        return False
     return any(a == b or (min(len(a), len(b)) >= 4 and (a in b or b in a))
                for a in _words(failed) for b in _words(worked))
-
-
-def scope_hint(command):
-    """A command regex a lesson about `command` could use: the program and its first word, as one pattern."""
-    tokens = [t for t in command.split() if not _ASSIGN.match(t)]
-    head = [tokens[0]] if tokens else []
-    head += [t for t in tokens[1:2] if not t.startswith("-")]
-    return "^" + " ".join(re.escape(t) for t in head) + "( |$)" if head else ""
 
 
 def _load(store):
@@ -119,12 +118,16 @@ def _next_id(entries):
 def record(store, session, command, error):
     """Keep a failed command. Returns (entry, came_before): `came_before` is True when an earlier session had
     the same failure. A repeat inside the session counts on the same entry. None if nothing safe can be kept."""
-    command = _squash(command)[:COMMAND_MAX]
-    try:
-        fresh = redact.clean({"command": command, "error": _squash(first_error_line(error))},
+    if not session:
+        return None, False  # without a session there is no telling a repeat from a return in a later one
+    text = error if isinstance(error, str) else json.dumps(error) if error else ""
+    try:  # redact the whole text first: a secret cut in half by the limits below would no longer be recognised
+        fresh = redact.clean({"command": _squash(command)[:RAW_MAX], "error": text[:RAW_MAX]},
                              free={"command", "error"})
     except redact.SecretRefused:
         return None, False
+    fresh = {"command": _clip(fresh["command"], COMMAND_MAX),
+             "error": _clip(_squash(first_error_line(fresh["error"])), ERROR_MAX)}
     sig = _fingerprint(fresh["command"], fresh["error"])
 
     def change(entries):
@@ -156,10 +159,7 @@ def fixed_by(store, session, command):
     Looks at the session's latest few unresolved failures only; None if no failure is similar."""
     if not session or not isinstance(command, str):
         return None
-    try:
-        safe = redact.redact(_squash(command))[:COMMAND_MAX]
-    except Exception:
-        return None
+    safe = redact.redact(_squash(command))[:COMMAND_MAX]
 
     def change(entries):
         mine = [e for e in entries if e.get("session") == session and not e.get("worked")][-RECENT:]
@@ -168,7 +168,7 @@ def fixed_by(store, session, command):
             hit["worked"] = safe
         return hit
 
-    return _mutate(store, change) if any(e.get("session") == session and not e.get("worked") for e in _load(store)) else None
+    return _mutate(store, change)
 
 
 def mark_lesson(store, failure_id, lesson_id):

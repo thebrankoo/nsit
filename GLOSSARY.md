@@ -21,7 +21,7 @@ A remark flagged as a likely lesson that was never completed into one.
 _Avoid_: pending lesson, candidate
 
 **Nudge**:
-The note Claude gets in the same turn when a message looks like a lesson, asking it to record the lesson or to skip.
+The note Claude gets in the same turn when a message looks like a lesson, asking it to record the lesson or to skip. A failed command that may be worth a lesson gets a note too, asking only to record it (there is nothing to skip: ignoring it is enough).
 _Avoid_: reminder (that is a mode)
 
 **Send-back**:

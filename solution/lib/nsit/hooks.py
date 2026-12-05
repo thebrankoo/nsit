@@ -42,6 +42,11 @@ def _context(event, text):
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
 
 
+def _deny(reason):
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": reason}}
+
+
 def _agent(payload):
     """The subagent a hook payload comes from, or None for the main agent."""
     agent_id = payload.get("agent_id")
@@ -110,8 +115,8 @@ def user_prompt_submit(payload, store):
     if matched:
         text = render.NUDGE
         failed = failures.latest(store, payload.get("session_id"))
-        if failed:  # the person may be correcting how that command is run
-            text += "\n" + render.correction_note(failed, json.dumps(failures.scope_hint(failed["command"])))
+        if failed and not failed.get("lesson"):  # the person may be correcting how that command is run
+            text += "\n" + render.correction_note(failed)
         if out:
             text = out["hookSpecificOutput"]["additionalContext"] + "\n" + text
         out = _context("UserPromptSubmit", text)
@@ -180,7 +185,7 @@ def _bash_worked(payload, store):
     entry = failures.fixed_by(store, payload.get("session_id"), command)
     if entry is None or _covering(store, entry["command"]):
         return None
-    return _context("PostToolUse", render.fixed_proposal(entry, json.dumps(failures.scope_hint(entry["command"]))))
+    return _context("PostToolUse", render.fixed_proposal(entry))
 
 
 def post_tool_use_failure(payload, store):
@@ -200,7 +205,7 @@ def post_tool_use_failure(payload, store):
         return _context("PostToolUseFailure", render.failure_lessons(shown))
     if entry is not None and came_before and not entry.get("lesson"):
         return _context("PostToolUseFailure",
-                        render.again_proposal(entry, json.dumps(failures.scope_hint(entry["command"]))))
+                        render.again_proposal(entry))
     return None
 
 
@@ -225,8 +230,7 @@ def _gate_command(payload, store):
     shown = store.show_once(_agent(payload), ranked, len(ranked))
     if not shown:
         return None
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                   "permissionDecisionReason": render.refusal(shown, command=True)}}
+    return _deny(render.refusal(shown, command=True))
 
 
 def _gate(tool, payload, store):
@@ -248,8 +252,7 @@ def _gate(tool, payload, store):
     shown = store.show_once(_agent(payload), ranked, len(ranked))  # no cap: the retry has to be allowed
     if not shown:
         return None
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                   "permissionDecisionReason": render.refusal(shown)}}
+    return _deny(render.refusal(shown))
 
 
 HANDLERS = {

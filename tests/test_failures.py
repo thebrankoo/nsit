@@ -285,6 +285,72 @@ class NothingSecretIsKept(FailureTest):
             self.assertTrue(self.project.git_ignored(str(f.relative_to(self.project.root))), f)
 
 
+class ReviewFindings(FailureTest):
+    """What the review of #13 found: each was a way to be wrong with a plausible command."""
+
+    def test_a_secret_cut_by_the_length_limits_is_still_redacted(self):
+        secret = "ghp" + "_" + "Ab3dE5gH7jK9mN1pQ3sT5vW7yZ" + "x1y2z3"
+        command = "echo " + "a" * 385 + " " + secret                   # the token starts just before the 400 limit
+        error = "Exit code 1\nfatal: " + "b" * 280 + " " + secret      # and just before the 300 one
+        self.s.bash_failed(command, error)
+        kept = self.kept()
+        self.assertNotIn("Ab3dE5gH7j", kept)
+        self.assertNotIn("ghp" + "_", kept)
+
+    def test_a_listing_or_a_cd_is_not_a_fix(self):
+        self.s.bash_failed("cd app && npm test", NPM_ERR)
+        for command in ("cd app && ls", "cat test.log", "grep -r test src"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.s.bash_ok(command).context())
+
+    def test_the_hint_names_the_command_that_did_the_work(self):
+        self.s.bash_failed("cd app && FOO=1 sudo npm run build -- --watch", NPM_ERR)
+        ctx = self.s.bash_ok("cd app && npm run build").context()
+        self.assertIn('"^npm run build( |$)"', ctx)
+
+    def test_a_lesson_whose_scope_misses_the_failing_command_is_refused(self):
+        self.s.bash_failed("npm test", NPM_ERR)
+        self.s.bash_ok(VITEST)
+        r = self.s.add(failure_lesson(scope={"commands": ["^yarn "]}))
+        self.assertNotEqual(r.code, 0)
+        self.assertIn("match `npm test`", r.err)
+        self.assertEqual(self.project.lesson_files(), [])
+
+    def test_a_scope_covers_the_command_behind_env_assignments_and_cd(self):
+        self.s.bash_failed("npm test", NPM_ERR)
+        self.s.bash_ok(VITEST)
+        self.s.add(failure_lesson())
+        s2 = Session(self.project)
+        s2.start()
+        for command in ("FOO=1 npm test", "cd app && npm test", "sudo npm test -- --watch"):
+            with self.subTest(command=command):
+                self.assertIn("pnpm vitest run", s2.bash_failed(command, NPM_ERR).context())
+
+    def test_a_separator_inside_quotes_does_not_start_another_command(self):
+        self.s.bash_failed("npm test", NPM_ERR)
+        self.s.bash_ok(VITEST)
+        self.s.add(failure_lesson())
+        self.project.set_mode("L-0001", "gate")
+        s2 = Session(self.project)
+        s2.start()
+        self.assertEqual(s2.pre_bash('git commit -m "docs: npm test; notes"').out, "")
+        self.assertEqual(decision(s2.pre_bash("git status && npm test"))[0], "deny")
+
+    def test_a_correction_lesson_with_a_failure_is_not_always_on_either(self):
+        self.s.bash_failed("npm test", NPM_ERR)
+        self.s.say("no, run the tests with pnpm vitest run, not npm test")
+        self.s.add({"rule": "Run the tests with pnpm vitest run, not npm test.", "why": "There is no npm test script.",
+                    "source": {"by": "user", "words": "run the tests with pnpm vitest run"},
+                    "scope": {"commands": ["^npm test( |$)"]}, "from_failure": "F-0001"})
+        self.assertNotIn("pnpm vitest run", Session(self.project).start().context())
+
+    def test_a_failure_with_a_lesson_is_not_offered_again_when_the_person_speaks(self):
+        self.s.bash_failed("npm test", NPM_ERR)
+        self.s.bash_ok(VITEST)
+        self.s.add(failure_lesson())
+        self.assertNotIn("from_failure", self.s.say("no, that is wrong, we do it the other way").context() or "")
+
+
 class Plumbing(unittest.TestCase):
     def test_the_hooks_listen_to_bash_results(self):
         from harness import PLUGIN

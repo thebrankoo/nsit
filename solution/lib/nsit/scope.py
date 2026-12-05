@@ -167,8 +167,44 @@ def _relative(path, cwd, root):
     return rel.replace(os.sep, "/")
 
 
+_ENV_ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_PREFIX = re.compile(r"(?:(?:[A-Za-z_][A-Za-z0-9_]*=\S*|sudo|env|time|nice)\s+)+")  # `FOO=1 sudo npm test` runs `npm test`
 MAX_COMMAND = 2000   # a longer command is cut, so a pattern never runs over a pasted script
-_PARTS = re.compile(r"\s*(?:&&|\|\||[;|\n])\s*")
+
+
+def command_parts(command):
+    """The parts of a Bash command, split at `&&`, `||`, `;`, `|` and new lines that are not inside quotes."""
+    parts, cur, quote, i = [], [], None, 0
+    while i < len(command):
+        c = command[i]
+        if quote:
+            quote = None if c == quote else quote
+            if c == "\\" and quote == '"':
+                cur.append(command[i:i + 2])
+                i += 2
+                continue
+        elif c in "'\"":
+            quote = c
+        elif c == "\\":
+            cur.append(command[i:i + 2])
+            i += 2
+            continue
+        elif command.startswith(("&&", "||"), i) or c in ";|\n":
+            parts.append("".join(cur))
+            cur = []
+            i += 2 if command.startswith(("&&", "||"), i) else 1
+            continue
+        cur.append(c)
+        i += 1
+    parts.append("".join(cur))
+    return [p.strip() for p in parts if p.strip()]
+
+
+def main_part(command):
+    """The part of a command that does the work: the last one that is not a `cd`, without the env assignments
+    and `sudo` in front of it (`cd app && FOO=1 npm test` -> `npm test`)."""
+    parts = [p for p in command_parts(command) if not re.match(r"cd(\s|$)", p)] or command_parts(command)
+    return _PREFIX.sub("", parts[-1], count=1) if parts else ""
 
 
 @lru_cache(maxsize=256)
@@ -182,17 +218,29 @@ def _compile_command(pattern):
 
 
 def command_matches(patterns, command):
-    """True if one of a lesson's command regexes is found in the Bash `command`, or in one of its parts
-    (split at `&&`, `||`, `;`, `|` and new lines). A pattern that is not a valid regex covers nothing."""
+    """True if one of a lesson's command regexes is found in the Bash `command`, or in one of its parts (see
+    command_parts), with or without the `FOO=1 sudo` in front. A pattern that is not a valid regex covers nothing."""
     if not isinstance(command, str):
         return False
     command = command.strip()[:MAX_COMMAND]
-    parts = [command, *(p for p in _PARTS.split(command) if p and p != command)]
+    parts = [command]
+    for part in command_parts(command):
+        parts += [part, _PREFIX.sub("", part, count=1)]
     for pattern in patterns:
         rx = _compile_command(pattern) if isinstance(pattern, str) else None
         if rx is not None and any(rx.search(part) for part in parts):
             return True
     return False
+
+
+def command_hint(command):
+    """A command regex a lesson about `command` could use: the program and what it is told to do (its first
+    argument that is not a flag, and the next one after `run` or `exec`), as one pattern."""
+    tokens = [t for t in main_part(command).split() if not t.startswith("-")]
+    head = tokens[:1]
+    if len(tokens) > 1:
+        head += tokens[1:3] if tokens[1] in ("run", "exec", "run-script") else tokens[1:2]
+    return "^" + " ".join(re.escape(t) for t in head) + "( |$)" if head else ""
 
 
 def task_matches(keywords, prompt):

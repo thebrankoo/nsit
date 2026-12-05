@@ -4,6 +4,7 @@ import json
 import re
 
 from . import render
+from . import scope as scope_
 
 KEYS = ["id", "status", "mode", "rule", "why", "source", "scope", "until", "anchors", "violations",
         "supersedes", "target", "polarity", "evidence"]
@@ -62,12 +63,12 @@ def is_failure(fm):
 
 
 def is_always_on(fm):
-    """No path or task scope. A lesson learned from a failed command and scoped to commands is not: it comes
-    up where that command fails (or is refused), not at every session start."""
+    """No path or task scope. A lesson learned from a failed command (its source, or the evidence it carries)
+    and scoped to commands is not: it comes up where that command fails, not at every session start."""
     scope = fm.get("scope") or {}
     if scope.get("paths") or scope.get("tasks"):
         return False
-    return not (is_failure(fm) and scope.get("commands"))
+    return not ((is_failure(fm) or fm.get("evidence")) and scope.get("commands"))
 
 
 class Invalid(Exception):
@@ -131,11 +132,11 @@ def _evidence(failure, source, scope, problems):
                             'plugin gave when it offered the failure, so the failing command and its error stay '
                             'as evidence')
         return None
-    if scope is not None and not scope.get("commands"):
-        from . import failures
-        hint = failures.scope_hint(failure.get("command") or "")
-        problems.append('a lesson from a failed command is scoped to the command: add scope.commands, a list of '
-                        'regexes the command matches, e.g. "scope": {"commands": [' + json.dumps(hint) + ']}')
+    command = failure.get("command") or ""
+    if scope is not None and not scope_.command_matches(scope.get("commands") or [], command):
+        problems.append(f'a lesson from a failed command is scoped to the command: scope.commands must be a list of '
+                        f'regexes that match `{command}`, e.g. "scope": {{"commands": [' +
+                        json.dumps(scope_.command_hint(command)) + ']}')
     return {"command": failure.get("command"), "error": failure.get("error"), "worked": failure.get("worked"),
             "failure": failure.get("id"), "session": failure.get("session"), "time": failure.get("time")}
 

@@ -1,5 +1,8 @@
 """Renderer: lesson bodies, one-line lessons, the session-start digest and warning, and injected lessons."""
+import json
+
 from . import lesson as lessonfmt
+from . import scope as scopes
 
 LINE_MAX = 160          # one lesson line
 DIGEST_LINES = 8        # the whole session-start output, instruction and count line included
@@ -172,31 +175,35 @@ def failure_lessons(lessons):
     return "\n".join(["[nsit] This command is covered by lessons. Follow them:", *(one_line(fm) for fm in lessons)])
 
 
-def _evidence_line(entry):
+def _hint(entry):
+    return json.dumps(scopes.command_hint(entry["command"]))
+
+
+def _failure_line(entry):
     error = f" with: {entry['error']}" if entry.get("error") else ""
     return f"`{entry['command']}` failed{error}"
 
 
-def _how_to_record(entry, hint):
+def _how_to_record(entry):
     return (f"record it with `nsit add` (the record-lesson skill), source {{\"by\": \"failure\"}}, "
             f"\"from_failure\": \"{entry['id']}\" and a scope.commands regex for the failing command "
-            f"(for example {hint}). The failing command and its error line are kept as the lesson's evidence.")
+            f"(for example {_hint(entry)}). The failing command and its error line are kept as the lesson's evidence.")
 
 
-def fixed_proposal(entry, hint):
+def fixed_proposal(entry):
     """A command failed and a similar one worked: ask for a lesson, with the evidence."""
-    return (f"[nsit] {_evidence_line(entry)}, then `{entry['worked']}` worked. If that is how this project does "
-            f"it, " + _how_to_record(entry, hint) + " If it was a one-off, carry on and say nothing.")
+    return (f"[nsit] {_failure_line(entry)}, then `{entry['worked']}` worked. If that is how this project does "
+            f"it, " + _how_to_record(entry) + " If it was a one-off, carry on and say nothing.")
 
 
-def again_proposal(entry, hint):
+def again_proposal(entry):
     """The same failure as in an earlier session: ask for a lesson even though no fix is known yet."""
-    return (f"[nsit] The same failure as in an earlier session: {_evidence_line(entry)}. If you find what works, "
-            + _how_to_record(entry, hint) + " If it was a one-off, carry on and say nothing.")
+    return (f"[nsit] The same failure as in an earlier session: {_failure_line(entry)}. If you find what works, "
+            + _how_to_record(entry) + " If it was a one-off, carry on and say nothing.")
 
 
-def correction_note(entry, hint):
+def correction_note(entry):
     """The person corrected something after a command failed: the failure can be the lesson's evidence."""
-    return (f"[nsit] Earlier in this session {_evidence_line(entry)} ({entry['id']}). If the person is correcting "
+    return (f"[nsit] Earlier in this session {_failure_line(entry)} ({entry['id']}). If the person is correcting "
             f"how that command is run, add \"from_failure\": \"{entry['id']}\" to the lesson you record, with a "
-            f"scope.commands regex for it (for example {hint}), so the failure stays as its evidence.")
+            f"scope.commands regex for it (for example {_hint(entry)}), so the failure stays as its evidence.")

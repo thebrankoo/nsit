@@ -8,7 +8,7 @@ A failure is proposed as a lesson only when: a similar command succeeds after it
 
 The proposal is a note to Claude in the same turn (`additionalContext`), not a send-back: a failure is not something the person said, so there is no flagged message to settle and nothing to send Claude back for.
 
-A lesson learned from a failure is `source.by: "failure"`, must name its failure (`from_failure`) and be scoped to commands. The plugin, not Claude, copies the failing command, error line and the command that worked into the lesson's `evidence`, so the evidence is the redacted original. Such a lesson is not always-on: it comes up next to the error of a failing command it covers, and in gate mode before the first such command (a refusal, like ADR 0003).
+A lesson learned from a failure is `source.by: "failure"`, must name its failure (`from_failure`) and be scoped to commands. The plugin, not Claude, copies the failing command, error line and the command that worked into the lesson's `evidence`, so the evidence is the redacted original. Such a lesson is not always-on: it comes up next to the error of a failing command it covers, and in gate mode before the first such command (a refusal, like ADR 0003). Only gate and block lessons come up before a command: text a hook adds before a command reaches Claude after it has run (ADR 0003), so a reminder is shown next to the error instead. The lesson's `scope.commands` must match the failing command (otherwise it would never show), and a command is matched whole or by any of its parts outside quotes, `cd app && FOO=1 npm test` is covered by `^npm test`.
 
 ## Considered Options
 
