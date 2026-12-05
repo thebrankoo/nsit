@@ -276,8 +276,12 @@ def _until(v, problems):
                         f'{" (a day written YYYY-MM-DD)" if kind == "date" else ""}, e.g. {json.dumps(UNTIL_EXAMPLES[kind])}')
         return None
     value = value.strip()
-    if kind == "date" and not _is_date(value):
-        problems.append('until.date must be a day written YYYY-MM-DD, e.g. "date": "2026-12-24"')
+    if kind == "date":
+        day = normal_date(value)
+        if day is None:
+            problems.append('until.date must be a day written YYYY-MM-DD, e.g. "date": "2026-12-24"')
+        else:
+            value = day  # 2026-12-5 is kept as 2026-12-05, so it compares right as text
     elif kind == "branch_merged" and not _is_branch(value):
         problems.append('until.branch must be a branch name (letters, digits, . _ - /), e.g. "branch": "feature/redesign"')
     elif kind in ("path_exists", "path_missing") and not is_inside(value):
@@ -286,12 +290,12 @@ def _until(v, problems):
     return {"kind": kind, field: value}
 
 
-def _is_date(text):
+def normal_date(text):
+    """The day written YYYY-MM-DD with its zeros (2026-12-5 gives 2026-12-05), or None if it is not a day."""
     try:
-        datetime.strptime(text, "%Y-%m-%d")
+        return datetime.strptime(text, "%Y-%m-%d").date().isoformat()  # not strftime: %Y is unpadded below year 1000 on Linux
     except ValueError:
-        return False
-    return True
+        return None
 
 
 def _is_branch(text):
