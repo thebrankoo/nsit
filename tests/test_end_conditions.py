@@ -201,12 +201,30 @@ class ClockAndPaths(EndTest):
         r = s.add(until(kind="date", date="2026-12-01"))
         self.assertEqual(r.code, 2, r)
         self.assertIn("already", r.err)
+        r = s.add(until(kind="date", date="2026-2-1"))  # unpadded: still a day long past
+        self.assertEqual(r.code, 2, r)
+        self.assertIn("already", r.err)
+
+    def test_a_day_without_zero_padding_is_stored_zero_padded(self):
+        self.record(until(kind="date", date="2027-3-4"))
+        self.assertEqual(self.project.field("L-0001", "until"), {"kind": "date", "date": "2027-03-04"})
+
+    def test_a_lesson_saved_with_an_unpadded_day_still_ends_on_that_day(self):
+        self.record(until(kind="date", date="2026-12-25"))
+        path = self.project.lesson_files()[0]
+        path.write_text(path.read_text().replace('"2026-12-25"', '"2026-12-5"'))  # as written before the fix
+        self.project.env_extra["NSIT_NOW"] = "2026-12-04T23:59:59Z"
+        self.assertNotIn("L-0001 ended", Session(self.project).start().context())
+        self.assertEqual(len(self.project.lesson_files()), 1)
+        self.project.env_extra["NSIT_NOW"] = "2026-12-05T00:00:00Z"
+        self.assertIn("L-0001", Session(self.project).start().context())
+        self.assertEqual(self.project.lesson_files(), [])
 
     def test_a_date_that_is_not_a_date_is_refused(self):
         s = Session(self.project)
         s.start()
         s.say("go")
-        for bad in ("next week", "2026-13-40", "24/12/2026", ""):
+        for bad in ("next week", "2026-13-40", "2026-13-01", "2026-12-32", "24/12/2026", ""):
             r = s.add(until(kind="date", date=bad))
             self.assertEqual(r.code, 2, (bad, r))
             self.assertIn("YYYY-MM-DD", r.err)

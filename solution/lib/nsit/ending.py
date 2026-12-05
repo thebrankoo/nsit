@@ -15,7 +15,7 @@ import os
 import re
 import subprocess
 
-from .lesson import Invalid
+from .lesson import Invalid, normal_date
 from .redact import SecretRefused
 
 # `git [options] merge|pull|checkout|switch`, also inside `cd x && git merge y`
@@ -53,8 +53,8 @@ def met(root, until, today):
         return None
     kind = until.get("kind")
     if kind == "date":
-        day = str(until.get("date"))
-        return f"the date {day} has come" if today >= day else None
+        day = normal_date(str(until.get("date")))  # a lesson saved before dates were padded may hold 2026-12-5
+        return f"the date {day} has come" if day and today >= day else None
     if kind in ("path_exists", "path_missing"):
         path = str(until.get("path"))
         there = os.path.lexists(os.path.join(root, path))
