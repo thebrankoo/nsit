@@ -7,3 +7,5 @@ Lessons are shown as one-line reminders at the moment their scope matches: in th
 - **Everything at session start**: rejected because rules would appear outside where they belong, and the context cost grows with every lesson.
 - **An index plus `nsit recall` on request**: rejected because it relies on Claude choosing to look lessons up.
 - **Generated path-scoped `.claude/rules/` files**: rejected because they make a second copy of each lesson and can't scope by task or command.
+
+_Update (ADR 0007, #8): a block-mode lesson refuses an action that breaks it every time, not once. A block lesson an action does not break is still shown once, like a gate lesson._

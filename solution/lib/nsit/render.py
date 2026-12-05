@@ -65,6 +65,39 @@ def refusal(lessons, command=False):
     return "\n".join([head, *(one_line(fm) for fm in lessons)])
 
 
+# --- violations and block (ticket #8) -----------------------------------------------------------------------
+
+def blocked(lessons, command=False):
+    """The reason an action is refused every time: the lessons it breaks."""
+    what = "command" if command else "change"
+    head = (f"[nsit block] This {what} breaks a block-mode lesson, so it is refused every time, not "
+            f"once. Do not retry it: do it the way the lesson says, or tell the person what stops you. Only the "
+            f"person can lift this (by ending or editing the lesson file).")
+    return "\n".join([head, *(one_line(fm) for fm in lessons)])
+
+
+def violation(fm, escalated):
+    """Right after an action that broke a lesson: say so, say how often, and what happens now."""
+    count = fm.get("violations")
+    text = f"[nsit] That action breaks lesson {fm.get('id')} (broken {count} time{'s' if count != 1 else ''}): " \
+           f"{fm.get('rule')} Why: {fm.get('why')} Undo or redo it the way the lesson says."
+    if escalated:
+        text += (f" The lesson is now in {fm.get('mode')} mode: " +
+                 ("an action like that is refused from now on." if fm.get("mode") == "block"
+                  else "the first action in its scope is refused until you have seen it."))
+    return text
+
+
+def repeated(lessons):
+    """The person said again what lessons already hold: follow them, don't record them a second time."""
+    lines = [f"- [{fm.get('id')}] {fm.get('rule')} (said {fm.get('violations')} time"
+             f"{'s' if fm.get('violations') != 1 else ''} after it was kept"
+             + (f"; now in {fm.get('mode')} mode" if escalated else "") + ")" for fm, escalated in lessons]
+    return "\n".join(["[nsit] The person is saying again what a lesson already holds. They should not have to. "
+                       "Follow it now; if the message says nothing new, do not record it a second time "
+                       "(`nsit skip --reason \"already a lesson\"`):", *lines])
+
+
 def always_on_warning(count):
     return (f"[nsit] {count} always-on lessons are shown at the start of every session, which crowds the context. "
             f"Scope some to paths or tasks: run `nsit list` and ask Claude to narrow the ones that don't apply everywhere.")

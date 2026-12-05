@@ -25,6 +25,8 @@ USAGE = """usage: nsit <command>
 
 scope is {"paths": [globs]}, {"commands": [regexes]}, {"tasks": [keywords]} (any mix),
 or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition: {"kind": "branch_merged", "branch": "..."}, {"kind": "date", "date": "YYYY-MM-DD"}, {"kind": "path_exists", "path": "..."}, {"kind": "path_missing", "path": "..."} or plain text for one only you can judge, which you end with nsit end), "from_draft" (the id of the draft this lesson completes), "from_failure" (the id of the failed command it was learned from: source {"by": "failure"} needs it, and scope.commands).
+"target" (the one thing the rule is about: a literal text such as "--no-verify" lets the plugin check actions against it) and "polarity" ("forbid" or "require") go together.
+A rule that says "never" or "must not" starts in block mode if the plugin can check it (a command scope, a target and polarity, or paths and a rule to leave them alone), else in gate.
 """
 
 
@@ -123,7 +125,13 @@ def add(store, args, stdin, stdout, stderr):
     where = ("always-on: shown at the start of every session" if lessonfmt.is_always_on(fm)
              else "shown where its scope applies")
     rel = path.relative_to(store.root)
-    stdout.write(f"{'Updated' if updated else 'Recorded'} {fm['id']}: {fm['rule']} ({where}). File: {rel}\n")
+    hard = {"block": " In block mode: an action that breaks it is refused every time.",
+            "gate": " In gate mode: the first action in its scope is refused until it has been seen."}
+    if fm["mode"] == "gate" and lessonfmt.states_never(fm["rule"], fm["source"].get("words")):
+        hard["gate"] += (" It stays at gate because the plugin can't check an action against it: it is blocked only "
+                         "with a command scope, a target and polarity, or paths and a rule to leave them alone.")
+    stdout.write(f"{'Updated' if updated else 'Recorded'} {fm['id']}: {fm['rule']} ({where}).{hard.get(fm['mode'], '')} "
+                 f"File: {rel}\n")
     if updated and choice["kind"] == "distinct":
         stdout.write("It was the same rule in the same scope as that lesson, so --distinct was not applied.\n")
     for old_id, target in archived:

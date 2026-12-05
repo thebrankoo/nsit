@@ -112,6 +112,15 @@ class Project:
         text = path.read_text()
         path.write_text(text.replace('mode: "remind"', f'mode: "{mode}"', 1))
 
+    def field(self, lesson_id, key):
+        """One frontmatter value of a lesson file, as written (`mode`, `violations`, ...)."""
+        path = next(f for f in self.lesson_files() if f.name.startswith(lesson_id))
+        for line in path.read_text().splitlines():
+            k, _, v = line.partition(":")
+            if k == key:
+                return json.loads(v)
+        raise KeyError(key)
+
     def git_ignored(self, rel):
         r = subprocess.run(["git", "check-ignore", "-q", rel], cwd=self.root)
         return r.returncode == 0
@@ -151,19 +160,27 @@ class Session:
                             "tool_input": {"command": command, "description": "run"},
                             "tool_use_id": "toolu_" + uuid.uuid4().hex[:20]})
 
-    def pre_edit(self, rel, tool="Edit", agent_id=None, **extra):
-        """Claude is about to change a file (Edit, Write, MultiEdit or NotebookEdit): the PreToolUse payload."""
+    def _edit_input(self, rel, tool, extra):
         key = "notebook_path" if tool == "NotebookEdit" else "file_path"
         tool_input = {key: str(self.p.root / rel) if not rel.startswith("/") else rel}
         tool_input.update({"Edit": {"old_string": "a", "new_string": "b"}, "Write": {"content": "x"},
                            "MultiEdit": {"edits": [{"old_string": "a", "new_string": "b"}]},
                            "NotebookEdit": {"new_source": "x"}}[tool])
         tool_input.update(extra)
+        return tool_input
+
+    def pre_edit(self, rel, tool="Edit", agent_id=None, **extra):
+        """Claude is about to change a file (Edit, Write, MultiEdit or NotebookEdit): the PreToolUse payload."""
         payload = {**self._base("PreToolUse"), "permission_mode": "default", "prompt_id": self.prompt_id,
-                   "tool_name": tool, "tool_input": tool_input, "tool_use_id": "toolu_" + uuid.uuid4().hex[:20]}
+                   "tool_name": tool, "tool_input": self._edit_input(rel, tool, extra),
+                   "tool_use_id": "toolu_" + uuid.uuid4().hex[:20]}
         if agent_id:
             payload.update(agent_id=agent_id, agent_type="general-purpose")
         return self.p.hook(payload)
+
+    def post_edit(self, rel, tool="Edit", agent_id=None, **extra):
+        """A file change that went through: the PostToolUse payload of an Edit, Write, MultiEdit or NotebookEdit."""
+        return self.post_tool(tool, self._edit_input(rel, tool, extra), agent_id)
 
     def add(self, lesson, *flags):
         """Claude records a lesson: the PreToolUse check, then the CLI itself. `flags` are what Claude adds

@@ -26,6 +26,14 @@ UNTIL_EXAMPLES = {"branch_merged": {"kind": "branch_merged", "branch": "feature/
                   "path_missing": {"kind": "path_missing", "path": "src/legacy"},
                   "text": {"kind": "text", "text": "the redesign has shipped"}}
 UNTIL_EXAMPLE = ", ".join(json.dumps(UNTIL_EXAMPLES[k]) for k in sorted(UNTIL_EXAMPLES))
+NEVER = re.compile(r"\b(never(?!\s+mind\b)|must not|mustn'?t)", re.I)  # wording that makes a rule hard
+# A rule that says to leave the files alone, as opposed to "never use floats in them".
+FREEZE = re.compile(
+    r"\b(?:never|not|don'?t|mustn'?t)\s+(?:to\s+)?(?:edit|change|touch|modify|write|add|delete|remove|rename|"
+    r"commit|alter|update|create)\b"
+    r"|\bleave\b.{0,60}\balone\b|\boff.?limits\b|\bfrozen\b|\bfreeze\b|\buntouched\b|\bhands off\b"
+    r"|\bread.?only\b|\bno (?:edits|changes)\b", re.I)
+ESCALATE_AFTER = 2  # violations after which a lesson that keeps being broken moves up a mode
 
 EXAMPLE = ('{"rule": "...", "why": "...", "source": {"by": "user", "words": "<their words>"}, '
            '"scope": {"paths": ["src/billing/**"]}}')
@@ -80,6 +88,32 @@ def is_always_on(fm):
     return not ((is_failure(fm) or fm.get("evidence")) and scope.get("commands"))
 
 
+def is_freeze(fm):
+    """True if the rule says to leave the files alone ("Do not change files in src/legacy/")."""
+    return bool(FREEZE.search(fm.get("rule") or ""))
+
+
+def checkable(fm):
+    """True if the plugin can tell from an action whether it breaks the lesson: the lesson names a command
+    regex, or a target with a polarity, or paths and the rule is to leave them alone (a rule like "never use
+    floats in src/billing/" is about what is written there: it needs a target). Only such a lesson is ever
+    blocked; any other caps at gate."""
+    scope = fm.get("scope") or {}
+    return bool(scope.get("commands") or (fm.get("target") and fm.get("polarity"))
+                or (scope.get("paths") and is_freeze(fm)))
+
+
+def states_never(rule, words):
+    """True if the rule or the person's words say "never" or "must not"."""
+    return bool(NEVER.search(f"{rule or ''} {words or ''}"))
+
+
+def hardest_mode(fm):
+    """The mode a lesson that keeps being broken (or is stated with "never") rises to: block if it can be
+    checked, else gate."""
+    return "block" if checkable(fm) else "gate"
+
+
 class Invalid(Exception):
     def __init__(self, problems):
         super().__init__("; ".join(problems))
@@ -115,7 +149,7 @@ def from_input(data, turn, lesson_id, time, failure=None):
     if problems:
         raise Invalid(problems)
 
-    return {
+    fm = {
         "id": lesson_id,
         "status": "active",
         "mode": "remind",
@@ -131,6 +165,9 @@ def from_input(data, turn, lesson_id, time, failure=None):
         "polarity": polarity,
         "evidence": evidence,
     }
+    if states_never(rule, source["words"]):
+        fm["mode"] = hardest_mode(fm)
+    return fm
 
 
 POLARITIES = ("forbid", "require")
