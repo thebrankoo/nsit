@@ -198,9 +198,13 @@ class Digest(PluginTest):
 
 
 class PluginLayout(unittest.TestCase):
+    def test_post_tool_use_listens_to_reads_and_searches_only(self):
+        hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
+        self.assertEqual(hooks["PostToolUse"][0]["matcher"], "Read|Grep|Glob")
+
     def test_every_hook_runs_the_dispatcher(self):
         hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
-        for event in ("SessionStart", "UserPromptSubmit", "PreToolUse"):
+        for event in ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse"):
             with self.subTest(event=event):
                 cmd = hooks[event][0]["hooks"][0]["command"]
                 self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/nsit-hook", cmd)

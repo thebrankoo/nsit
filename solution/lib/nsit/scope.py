@@ -1,0 +1,163 @@
+"""Where a lesson applies: which lessons a touched path or a person's message brings up.
+
+Path scopes are globs relative to the project folder (`src/billing/**`, `src/*/fees.js`, `*.sql`):
+  - `*` and `?` stay inside one folder, `**` crosses folders, `{a,b}` and `[abc]` work;
+  - a pattern with no slash matches the file name in any folder;
+  - a plain folder name (`src/billing`, `src/billing/`) covers everything inside it.
+Task scopes are keywords, matched as whole words in the message, in any case.
+"""
+import os
+import re
+from functools import lru_cache
+from pathlib import Path
+
+MAX_GLOB = 300       # longer patterns are ignored, so no pattern can make matching slow
+MAX_DOUBLE_STAR = 4
+_GLOB_CHARS = set("*?[{")
+
+
+def is_glob(pattern):
+    return any(c in _GLOB_CHARS for c in pattern)
+
+
+def _clean(pattern):
+    pattern = pattern.strip().replace("\\", "/")
+    while pattern.startswith("./"):
+        pattern = pattern[2:]
+    return pattern.lstrip("/")
+
+
+@lru_cache(maxsize=256)
+def _compile(pattern):
+    """The regex for a path glob, or None if the glob is unusable."""
+    pattern = _clean(pattern)
+    if not pattern or len(pattern) > MAX_GLOB or pattern.count("**") > MAX_DOUBLE_STAR:
+        return None
+    if pattern.endswith("/"):
+        pattern += "**"
+    if not is_glob(pattern):
+        return re.compile(re.escape(pattern.rstrip("/")) + r"(?:/.*)?\Z", re.S)
+    out, i, n, braces = [], 0, len(pattern), 0
+    while i < n:
+        c = pattern[i]
+        if pattern.startswith("**/", i):
+            out.append(r"(?:.*/)?")
+            i += 3
+        elif pattern.startswith("/**", i) and i + 3 == n:
+            out.append(r"(?:/.*)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(r".*")
+            i += 2
+        elif c == "*":
+            out.append(r"[^/]*")
+            i += 1
+        elif c == "?":
+            out.append(r"[^/]")
+            i += 1
+        elif c == "[":
+            j = pattern.find("]", i + 2)
+            if j == -1:
+                out.append(r"\[")
+                i += 1
+            else:
+                body = pattern[i + 1:j]
+                if body[0] in "!^":
+                    body = "^" + body[1:]
+                out.append("[" + body.replace("\\", r"\\") + "]")
+                i = j + 1
+        elif c == "{":
+            braces += 1
+            out.append("(?:")
+            i += 1
+        elif c == "}" and braces:
+            braces -= 1
+            out.append(")")
+            i += 1
+        elif c == "," and braces:
+            out.append("|")
+            i += 1
+        else:
+            out.append(re.escape(c))
+            i += 1
+    if braces:
+        return None
+    if "/" not in pattern:
+        out.insert(0, r"(?:.*/)?")
+    try:
+        return re.compile("".join(out) + r"\Z", re.S)
+    except re.error:
+        return None
+
+
+def literal_dir(pattern):
+    """The folder a glob starts in: the segments before the first one with a wildcard."""
+    parts = _clean(pattern).split("/")
+    keep = []
+    for part in parts:
+        if is_glob(part):
+            break
+        keep.append(part)
+    return "/".join(keep)
+
+
+def path_in_scope(rel, globs, folder=False):
+    """True if the project-relative path `rel` is covered by one of the lesson's path globs. `folder` is
+    for a search of a whole folder (Grep, Glob): it also counts when the folder is where a glob starts."""
+    for g in globs:
+        if not isinstance(g, str):
+            continue
+        rx = _compile(g)
+        if rx is None:
+            continue
+        if rx.match(rel) or (folder and rel and literal_dir(g) == rel):
+            return True
+    return False
+
+
+def touched(tool_name, tool_input, cwd, root):
+    """The (project-relative path, is_folder) a Read, Grep or Glob call looked at, or None."""
+    if not isinstance(tool_input, dict):
+        return None
+    if tool_name == "Read":
+        file_path = tool_input.get("file_path")
+        return (_relative(file_path, cwd, root), False) if isinstance(file_path, str) else None
+    if tool_name not in ("Grep", "Glob"):
+        return None
+    base = tool_input.get("path")
+    if base is not None and not isinstance(base, str):
+        return None
+    narrow = tool_input.get("pattern") if tool_name == "Glob" else tool_input.get("glob")
+    if narrow is not None and not isinstance(narrow, str):
+        return None
+    start = base or cwd or str(root)
+    if narrow:
+        prefix = literal_dir(narrow)
+        start = "/" + prefix if os.path.isabs(narrow) else os.path.join(start, prefix)
+    rel = _relative(start, cwd, root)
+    return (rel, True) if rel is not None else None
+
+
+def _relative(path, cwd, root):
+    """`path` relative to the project folder, in posix form ("" for the folder itself); None if it is outside."""
+    try:
+        full = Path(path) if os.path.isabs(path) else Path(cwd or root) / path
+        rel = os.path.relpath(os.path.realpath(full), os.path.realpath(root))
+    except (OSError, ValueError):
+        return None
+    if rel == ".":
+        return ""
+    if rel == ".." or rel.startswith(".." + os.sep):
+        return None
+    return rel.replace(os.sep, "/")
+
+
+def task_matches(keywords, prompt):
+    """True if any keyword appears in the message as a whole word, in any case: `cart` is in "fix the cart."
+    and "cart-total", not in "cartoon", "carts" or "cart2"."""
+    text = prompt.lower()
+    for k in keywords:
+        if isinstance(k, str) and k.strip() and re.search(
+                r"(?<![a-z0-9])" + re.escape(k.strip().lower()) + r"(?![a-z0-9])", text):
+            return True
+    return False

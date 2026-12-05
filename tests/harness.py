@@ -97,6 +97,12 @@ class Project:
         f = self.store / "log.jsonl"
         return [json.loads(line) for line in f.read_text().splitlines()] if f.exists() else []
 
+    def set_mode(self, lesson_id, mode):
+        """Change a lesson's mode by hand, the way a person editing the file would."""
+        path = next(f for f in self.lesson_files() if f.name.startswith(lesson_id))
+        text = path.read_text()
+        path.write_text(text.replace('mode: "remind"', f'mode: "{mode}"', 1))
+
     def git_ignored(self, rel):
         r = subprocess.run(["git", "check-ignore", "-q", rel], cwd=self.root)
         return r.returncode == 0
@@ -131,6 +137,36 @@ class Session:
     def add(self, lesson):
         """Claude records a lesson: the PreToolUse check, then the CLI itself."""
         return self.p.nsit("add", stdin=json.dumps(lesson))
+
+    def compact(self):
+        """The context was summarised: Claude Code starts the session again with source "compact"."""
+        return self.start(source="compact")
+
+    def post_tool(self, tool_name, tool_input, agent_id=None):
+        """A finished tool call. A subagent's payloads carry agent_id and agent_type; the main agent's do not."""
+        payload = {**self._base("PostToolUse"), "permission_mode": "default", "prompt_id": self.prompt_id,
+                   "tool_name": tool_name, "tool_input": tool_input, "tool_response": {},
+                   "tool_use_id": "toolu_" + uuid.uuid4().hex[:20], "duration_ms": 5}
+        if agent_id:
+            payload.update(agent_id=agent_id, agent_type="general-purpose")
+        return self.p.hook(payload)
+
+    def read(self, rel, agent_id=None):
+        return self.post_tool("Read", {"file_path": str(self.p.root / rel)}, agent_id)
+
+    def grep(self, pattern, path=None, glob=None, agent_id=None):
+        tool_input = {"pattern": pattern}
+        if path:
+            tool_input["path"] = str(self.p.root / path)
+        if glob:
+            tool_input["glob"] = glob
+        return self.post_tool("Grep", tool_input, agent_id)
+
+    def glob(self, pattern, path=None, agent_id=None):
+        tool_input = {"pattern": pattern}
+        if path:
+            tool_input["path"] = str(self.p.root / path)
+        return self.post_tool("Glob", tool_input, agent_id)
 
 
 def lesson(**over):

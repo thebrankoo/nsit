@@ -1,4 +1,4 @@
-"""Renderer: lesson bodies, one-line lessons, and the session-start digest."""
+"""Renderer: lesson bodies, one-line lessons, the session-start digest and warning, and injected lessons."""
 from . import lesson as lessonfmt
 
 LINE_MAX = 160          # one lesson line
@@ -26,6 +26,24 @@ def body(fm):
 def one_line(fm):
     line = f"- [{fm.get('id')}] {fm.get('rule')} Why: {fm.get('why')}"
     return line if len(line) <= LINE_MAX else line[: LINE_MAX - 1].rstrip() + "…"
+
+
+INJECT_MAX = 5  # lessons in one injection
+
+_HEADS = {
+    "paths": "[nsit] Lessons for the files you are working with. Apply them to the changes you make:",
+    "tasks": "[nsit] Lessons for this task. Follow them:",
+}
+
+
+def injection(kind, lessons):
+    """A header and one line per lesson, for the lessons that apply to the paths touched or the task asked."""
+    return "\n".join([_HEADS[kind], *(one_line(fm) for fm in lessons)])
+
+
+def always_on_warning(count):
+    return (f"[nsit] {count} always-on lessons are shown at the start of every session, which crowds the context. "
+            f"Scope some to paths or tasks: run `nsit list` and ask Claude to narrow the ones that don't apply everywhere.")
 
 
 def session_start(always_on):
