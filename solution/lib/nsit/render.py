@@ -41,6 +41,14 @@ def injection(kind, lessons):
     return "\n".join([_HEADS[kind], *(one_line(fm) for fm in lessons)])
 
 
+def refusal(lessons):
+    """The reason a first in-scope edit is refused: the lessons, one line each, and that the retry is allowed."""
+    return "\n".join([
+        "[nsit gate] Lessons for the files you are about to change. Apply them, then make the change again: "
+        "the retry will be allowed.",
+        *(one_line(fm) for fm in lessons)])
+
+
 def always_on_warning(count):
     return (f"[nsit] {count} always-on lessons are shown at the start of every session, which crowds the context. "
             f"Scope some to paths or tasks: run `nsit list` and ask Claude to narrow the ones that don't apply everywhere.")

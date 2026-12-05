@@ -15,6 +15,7 @@ from . import redact, render, scope
 from .approve import is_exact_nsit
 from .store import Store, now, root_for_hook
 
+GATED_MODES = ("gate", "block")  # block-mode lessons are gated too until #8 refuses them every time
 ALWAYS_ON_WARN = 8  # more always-on lessons than this crowd every session
 BIN_DIR = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "bin"))
 
@@ -47,12 +48,16 @@ def _agent(payload):
     return agent_id if isinstance(agent_id, str) and agent_id else None
 
 
+def _ranked(store, matches):
+    """The active lessons for which `matches(fm)` holds, most enforced first."""
+    return sorted(((p, fm) for p, fm in store.lessons() if fm.get("status") == "active" and matches(fm)),
+                  key=lambda item: (lessonfmt.mode_rank(item[1]), str(item[1].get("id"))))
+
+
 def _inject(event, kind, payload, store, matches):
     """Bring up the active lessons for which `matches(fm)` holds: those this agent has not seen yet, most
     enforced first, at most INJECT_MAX. Say nothing if there are none."""
-    ranked = sorted(((p, fm) for p, fm in store.lessons()
-                     if fm.get("status") == "active" and matches(fm)),
-                    key=lambda item: (lessonfmt.mode_rank(item[1]), str(item[1].get("id"))))
+    ranked = _ranked(store, matches)
     shown = store.show_once(_agent(payload), ranked, render.INJECT_MAX)
     return _context(event, render.injection(kind, shown)) if shown else None
 
@@ -148,13 +153,37 @@ def post_tool_use(payload, store):
 
 
 def pre_tool_use(payload, store):
-    if payload.get("tool_name") != "Bash":
+    tool = payload.get("tool_name")
+    if tool == "Bash":
+        command = (payload.get("tool_input") or {}).get("command")
+        if not is_exact_nsit(command):
+            return None
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                                       "permissionDecisionReason": "nsit: recording this project's lessons"}}
+    return _gate(tool, payload, store)
+
+
+def _gate(tool, payload, store):
+    """Refuse the first edit in the scope of lessons this agent has not been shown, with those lessons as the
+    reason. Text a hook adds before an edit reaches Claude only after it has run (ADR 0003); a refusal arrives
+    before. The refusal counts as shown, so the retry passes. Lessons already shown (after a Read, say) are not
+    refused again.
+
+    Which lessons: for an existing file, the gate-mode ones; for a new file (a Write to a path that does not
+    exist yet), every active lesson of the scope, reminders included, since Claude may never have read a file
+    there. Only path scopes gate: a task is not known at an edit, and always-on lessons were shown at start."""
+    tool_input = payload.get("tool_input")
+    rel = scope.edit_target(tool, tool_input, payload.get("cwd"), store.root)
+    if rel is None:
         return None
-    command = (payload.get("tool_input") or {}).get("command")
-    if not is_exact_nsit(command):
+    new_file = tool == "Write" and not os.path.lexists(store.root / rel)
+    ranked = _ranked(store, lambda fm: (new_file or fm.get("mode") in GATED_MODES)
+                     and scope.path_in_scope(rel, (fm.get("scope") or {}).get("paths") or []))
+    shown = store.show_once(_agent(payload), ranked, len(ranked))  # no cap: the retry has to be allowed
+    if not shown:
         return None
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
-                                   "permissionDecisionReason": "nsit: recording this project's lessons"}}
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": render.refusal(shown)}}
 
 
 HANDLERS = {

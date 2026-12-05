@@ -64,6 +64,10 @@ Where ended and superseded lessons are kept: still readable as history, never sh
 **Mode**:
 How strongly a lesson is enforced: remind, gate or block.
 
+**Gate**:
+The refusal of the first edit in a scope whose lessons this agent has not been shown, with those lessons as the reason; the retry is allowed. Also applies to the first Write of a new file there.
+_Avoid_: block (that is a mode that refuses every time)
+
 **Violation**:
 An action or repeated correction that goes against an active lesson.
 _Avoid_: breach, miss
