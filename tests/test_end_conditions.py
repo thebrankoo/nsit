@@ -1,9 +1,11 @@
 """Issue #9: a lesson ends when its end condition is met (and not before), moves to lessons/archive/ with the
 reason, and is never shown again. Real git, a clock set through NSIT_NOW."""
+import json
 import subprocess
+import sys
 import unittest
 
-from harness import PluginTest, Session, lesson
+from harness import PLUGIN, PluginTest, Result, Session, lesson
 
 GIT = ["git", "-c", "user.email=test@example.invalid", "-c", "user.name=test"]
 BRANCH = "feature/redesign"
@@ -172,6 +174,125 @@ class BranchMerged(EndTest):
         self.git("checkout", "-q", self.trunk)
         self.git("merge", "-q", "--no-ff", "-m", "Merge branch 'feature/later'", "feature/later")
         self.assertIn("L-0001", s.bash_ok("git merge feature/later").context())
+
+
+# Issue #24: the hook dispatcher's own entry point, run with ending._git wrapped so the git commands an end check
+# runs can be seen. This is the one place this file looks inside the plugin; what ends is checked from outside.
+GIT_COUNTER = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from nsit import ending, hooks
+calls = []
+real = ending._git
+def counting(root, *args):
+    calls.append(list(args))
+    return real(root, *args)
+ending._git = counting
+hooks.main(sys.stdin, sys.stdout)
+sys.stderr.write("GIT=" + json.dumps(calls))
+"""
+
+
+class OneGitSnapshot(EndTest):
+    BRANCHES = ("feature/one", "feature/two", "feature/three")
+
+    def setUp(self):
+        super().setUp()
+        self.calls = None
+        self.project.hook = self.counting_hook
+
+    def counting_hook(self, payload):
+        env = self.project.env(CLAUDE_PROJECT_DIR=str(self.project.root), CLAUDE_PLUGIN_ROOT=str(PLUGIN))
+        proc = subprocess.run([sys.executable, "-I", "-c", GIT_COUNTER, str(PLUGIN / "lib")],
+                              input=json.dumps(payload), capture_output=True, text=True, cwd=self.project.root,
+                              env=env, timeout=20)
+        self.assertIn("GIT=", proc.stderr, proc)
+        self.calls = json.loads(proc.stderr.rsplit("GIT=", 1)[1])
+        return Result(proc)
+
+    def merge_logs(self):
+        return [c for c in self.calls if c[:2] == ["log", "--merges"]]
+
+    def record_each(self, conditions):
+        s = Session(self.project)
+        s.start()
+        s.say("work on the project")
+        for i, condition in enumerate(conditions):
+            r = s.add(lesson(rule=f"Rule number {i} is kept.", scope={"paths": [f"src/area{i}/**"]},
+                             until=condition), "--distinct")
+            self.assertEqual(r.code, 0, r)
+        self.assertEqual(len(self.project.lesson_files()), len(conditions))
+
+    def merge(self, branch, date=None, message=None):
+        env = {"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date} if date else {}
+        message = message or f"Merge branch '{branch}'"
+        r = subprocess.run(GIT + ["merge", "-q", "--no-ff", "-m", message, branch],
+                           cwd=self.project.root, capture_output=True, text=True, env={**self.project.env(), **env})
+        self.assertEqual(r.returncode, 0, r)
+
+    def test_three_branch_merged_lessons_read_the_merge_log_once(self):
+        for i, b in enumerate(self.BRANCHES):
+            self.commit_on_branch(b, f"work{i}.txt")
+        self.record_each([dict(kind="branch_merged", branch=b) for b in self.BRANCHES])
+        for b in self.BRANCHES:
+            self.merge(b)
+        ctx = Session(self.project).start().context()
+        self.assertEqual(len(self.merge_logs()), 1, self.calls)
+        self.assertEqual(self.project.lesson_files(), [])
+        self.assertEqual(len(self.archived()), 3)
+        for n in ("L-0001", "L-0002", "L-0003"):
+            self.assertIn(n, ctx)
+
+    def test_a_check_with_no_branch_merged_lessons_runs_no_git_command(self):
+        self.record_each([dict(kind="date", date="2027-01-01"), dict(kind="path_exists", path="docs/done.md"),
+                          dict(kind="text", text="the redesign has shipped")])
+        Session(self.project).start()
+        self.assertEqual(self.calls, [])
+        s = Session(self.project)
+        s.start()
+        self.assertEqual(s.bash_ok("git checkout main").out, "")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(len(self.project.lesson_files()), 3)
+
+    # Lessons here are recorded at FIXED_NOW, 2026-12-05T10:00:00Z; the merge log looks back 30 days before that.
+
+    def test_a_merge_inside_the_window_before_the_lesson_time_still_ends_it(self):
+        self.commit_on_branch("old-work", "old.txt")  # long ago, a merge whose message names the branch
+        self.merge("old-work", "2026-10-01T10:00:00 +0000", message="Merge branch 'feature/one'")
+        self.commit_on_branch("feature/one", "one.txt")
+        self.record_each([dict(kind="branch_merged", branch="feature/one")])  # the old merge is outside the window
+        Session(self.project).start()
+        self.assertEqual(len(self.project.lesson_files()), 1)
+        self.merge("feature/one", "2026-11-20T10:00:00 +0000")  # a clock behind, or committed elsewhere and pulled
+        merge = self.git("rev-parse", "--short", "HEAD").strip()
+        self.assertIn("L-0001", Session(self.project).start().context())
+        (archived,) = self.archived()
+        self.assertIn(f"merged in {merge}", archived.read_text())
+
+    def check_without_a_usable_time(self, damage):
+        """One of two branch_merged lessons loses its source.time; both still end on merges from long before."""
+        for b in ("feature/one", "feature/two"):
+            self.commit_on_branch(b, f"{b[8:]}.txt")
+        self.record_each([dict(kind="branch_merged", branch=b) for b in ("feature/one", "feature/two")])
+        path = self.project.lesson_files()[0]
+        lines = path.read_text().splitlines(keepends=True)
+        i = next(i for i, l in enumerate(lines) if l.startswith("source:"))
+        source = json.loads(lines[i].partition(":")[2])
+        damage(source)
+        lines[i] = "source: " + json.dumps(source) + "\n"
+        path.write_text("".join(lines))
+        for b in ("feature/one", "feature/two"):
+            self.merge(b, "2020-01-01T10:00:00 +0000")
+        ctx = Session(self.project).start().context()
+        self.assertIn("L-0001", ctx)
+        self.assertIn("L-0002", ctx)
+        self.assertEqual(self.project.lesson_files(), [])
+
+    def test_a_lesson_with_no_time_still_ends_on_a_merge(self):
+        self.check_without_a_usable_time(lambda source: source.pop("time"))
+
+    def test_a_lesson_with_an_unreadable_time_still_ends_on_a_merge(self):
+        self.check_without_a_usable_time(lambda source: source.update(time="last Tuesday"))
 
 
 class ClockAndPaths(EndTest):

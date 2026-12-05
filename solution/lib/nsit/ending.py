@@ -14,13 +14,16 @@ A met condition ends the lesson: store.end_lesson moves it to lessons/archive/ w
 import os
 import re
 import subprocess
+from datetime import datetime, timedelta, timezone
+from functools import cached_property
 
 from .lesson import Invalid, normal_date
 from .redact import SecretRefused
 
 # `git [options] merge|pull|checkout|switch`, also inside `cd x && git merge y`
 GIT_MOVES = re.compile(r"\bgit\b(?:\s+-{1,2}[\w-]+(?:=\S+)?(?:\s+[^\s-]\S*)?)*\s+(?:merge|pull|checkout|switch)\b")
-MERGES_LOOKED_AT = 2000
+MERGES_LOOKED_AT = 2000  # a cap on the merge log, besides its --since window
+SINCE_SLACK = timedelta(days=30)
 BASE_LENGTH = 12
 NO_BRANCH_YET = "none"  # until.base of a branch that did not exist when the lesson was recorded
 
@@ -30,12 +33,14 @@ def moves_the_work(command):
 
 
 def check(store):
-    """End every active lesson whose condition is met. Returns [(lesson, reason)] for what ended."""
+    """End every active lesson whose condition is met. Returns [(lesson, reason)] for what ended. The lessons share
+    one read of the git state (GitState), so the cost does not grow with the number of branch_merged lessons."""
     ended = []
-    for path, fm in store.lessons():
-        if fm.get("status") != "active":
-            continue
-        reason = met(store.root, fm.get("until"), store.today())
+    active = [(path, fm) for path, fm in store.lessons() if fm.get("status") == "active"]
+    git = GitState(store.root, [fm for _, fm in active])
+    today = store.today()
+    for path, fm in active:
+        reason = met(store.root, fm, today, git)
         if reason is None:
             continue
         try:
@@ -47,8 +52,10 @@ def check(store):
     return ended
 
 
-def met(root, until, today):
-    """Why the condition holds (one line), or None if it does not or cannot be checked."""
+def met(root, fm, today, git=None):
+    """Why the lesson's end condition holds (one line), or None if it does not or cannot be checked. `git` is the
+    git state shared by a whole check; without it, one is read for this lesson alone."""
+    until = fm.get("until")
     if not isinstance(until, dict):
         return None
     kind = until.get("kind")
@@ -62,7 +69,7 @@ def met(root, until, today):
             return f"{path} now exists" if there else None
         return f"{path} is gone" if not there else None
     if kind == "branch_merged":
-        return _branch_merged(root, until)
+        return _branch_merged(until, git or GitState(root, [fm]))
     return None  # text: only Claude can tell
 
 
@@ -73,13 +80,14 @@ def on_add(store, fm):
     until = fm.get("until")
     if not isinstance(until, dict):
         return
+    git = GitState(store.root, [fm])
     if until.get("kind") == "branch_merged":
-        tip = _tip(store.root, until["branch"])
+        tip = git.tips.get(until["branch"])
         if tip is None:
             until["base"] = NO_BRANCH_YET  # made later, it can't be told from a branch with no work: only a merge commit counts
-        elif _is_ancestor(store.root, tip):
+        elif git.is_ancestor(tip):
             until["base"] = tip[:BASE_LENGTH]  # short: a full hash would look like a secret
-    reason = met(store.root, until, store.today())
+    reason = met(store.root, fm, store.today(), git)
     if reason:
         raise Invalid([f"this end condition already holds ({reason}), so the lesson would end at once. Name a "
                        f"condition that is still ahead, or leave out \"until\"."])
@@ -97,37 +105,88 @@ def _git(root, *args):
     return done.stdout if done.returncode == 0 else None
 
 
-def _tip(root, branch):
-    out = _git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}")
-    return out.strip() if out and out.strip() else None
+class GitState:
+    """The git state the branch_merged conditions of one check share. Each part is read the first time a lesson
+    needs it and then kept, so a check with no branch_merged lesson runs no git command at all."""
+
+    def __init__(self, root, lessons):
+        self.root = root
+        self.since = _since([fm for fm in lessons if _kind(fm) == "branch_merged"])
+
+    @cached_property
+    def merges(self):
+        """[(parents after the first, short hash, subject)] of the merge commits, newest first."""
+        window = [f"--since={self.since:%Y-%m-%d %H:%M:%S +0000}"] if self.since else []
+        log = _git(self.root, "log", "--merges", "-n", str(MERGES_LOOKED_AT), *window, "--format=%H %P%x09%h%x09%s")
+        out = []
+        for line in (log or "").splitlines():
+            hashes, _, rest = line.partition("\t")
+            short, _, subject = rest.partition("\t")
+            out.append((hashes.split()[2:], short, subject))
+        return out
+
+    @cached_property
+    def tips(self):
+        """{branch name: full hash of its tip} for every local branch."""
+        out = _git(self.root, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads")
+        tips = {}
+        for line in (out or "").splitlines():
+            commit, _, ref = line.partition(" ")
+            tips[ref.removeprefix("refs/heads/")] = commit
+        return tips
+
+    @cached_property
+    def branch(self):
+        """The checked-out branch, or None when HEAD is detached."""
+        out = _git(self.root, "symbolic-ref", "--short", "-q", "HEAD")
+        return out.strip() if out else None
+
+    @cached_property
+    def here(self):
+        return (_git(self.root, "rev-parse", "--short", "HEAD") or "").strip()
+
+    def is_ancestor(self, commit):
+        """Whether the commit is part of the checked-out branch. Per commit, not kept: it is fast."""
+        return _git(self.root, "merge-base", "--is-ancestor", commit, "HEAD") is not None
 
 
-def _is_ancestor(root, commit):
+def _kind(fm):
+    until = fm.get("until")
+    return until.get("kind") if isinstance(until, dict) else None
+
+
+def _since(lessons):
+    """Where the merge log can stop: SINCE_SLACK before the oldest of these lessons was recorded. The merge that
+    ends a lesson comes after it (on_add refuses a condition that already holds); the slack covers a clock that is
+    off and a merge committed elsewhere and pulled later."""
+    times = [_recorded(fm) for fm in lessons]
+    if not times or None in times:
+        return None
+    return min(times) - SINCE_SLACK
+
+
+def _recorded(fm):
+    """When the lesson was recorded (source.time, UTC), or None if missing or unreadable."""
     try:
-        done = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", commit, "HEAD"],
-                              capture_output=True, timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return done.returncode == 0
+        when = datetime.fromisoformat(re.sub(r"Z$", "+00:00", fm["source"]["time"]))  # Python < 3.11 can't read Z
+    except (KeyError, TypeError, ValueError):
+        return None
+    return when.astimezone(timezone.utc) if when.tzinfo else when.replace(tzinfo=timezone.utc)
 
 
-def _branch_merged(root, until):
+def _branch_merged(until, git):
     """The merge commit that brought the branch in (found by its second parent, else by its message, so a branch
     deleted after the merge still counts), or else a fast-forward: the branch has moved since the lesson was
     recorded and its tip is now part of the checked-out branch."""
     branch = until["branch"]
-    tip = _tip(root, branch)
-    log = _git(root, "log", "--merges", "-n", str(MERGES_LOOKED_AT), "--format=%H %P%x09%h%x09%s")
-    for line in (log or "").splitlines():
-        hashes, _, rest = line.partition("\t")
-        short, _, subject = rest.partition("\t")
-        if (tip and tip in hashes.split()[2:]) or _names_branch(subject, branch):
+    tip = git.tips.get(branch)
+    for parents, short, subject in git.merges:
+        if (tip and tip in parents) or _names_branch(subject, branch):
             return f"merged in {short}: {subject}"
     base = until.get("base")
-    if tip and base != NO_BRANCH_YET and not (base and tip.startswith(base)) and _git(root, "symbolic-ref", "--short", "-q", "HEAD") != f"{branch}\n" \
-            and _is_ancestor(root, tip):
-        here = (_git(root, "rev-parse", "--short", "HEAD") or "").strip()
-        return f"branch {branch} is part of the checked-out branch (fast-forward, now at {here})"
+    if tip and base != NO_BRANCH_YET and not (base and tip.startswith(base)) and git.branch != branch \
+            and git.is_ancestor(tip):
+        return f"branch {branch} is part of the checked-out branch (fast-forward, now at {git.here})"
     return None
 
 
