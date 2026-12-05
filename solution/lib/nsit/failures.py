@@ -94,12 +94,15 @@ def _save(store, entries):
 
 
 def _mutate(store, change):
-    """Run `change(entries)` on the kept failures under a lock and save them. Returns what `change` returns;
-    None (and nothing saved) if what would be saved can't be made safe."""
+    """Run `change(entries)` on the kept failures under a lock and save them if it changed them. Returns what
+    `change` returns; None (and nothing saved) if what would be saved can't be made safe."""
     store.ensure()
     with _locked(store.dir / LOCK):
         entries = _load(store)
+        before = json.dumps(entries, sort_keys=True)
         out = change(entries)
+        if json.dumps(entries, sort_keys=True) == before:
+            return out
         try:
             _save(store, entries)
         except redact.SecretRefused:
@@ -156,14 +159,22 @@ def latest(store, session):
 
 def fixed_by(store, session, command):
     """If `command` worked where a failure of this session had not, mark that failure as fixed and return it.
-    Looks at the session's latest few unresolved failures only; None if no failure is similar."""
+    Looks at the session's latest few unresolved failures only; None if no failure is similar.
+    It runs after every successful Bash command, so it first looks without the lock (writes are atomic renames)
+    and only locks and saves when it finds a fix: no match means no lock, no write, no files made."""
     if not session or not isinstance(command, str):
+        return None
+
+    def fixed_failure(entries):
+        mine = [e for e in entries if e.get("session") == session and not e.get("worked")][-RECENT:]
+        return next((e for e in reversed(mine) if similar(e["command"], command)), None)
+
+    if fixed_failure(_load(store)) is None:
         return None
     safe = redact.redact(_squash(command))[:COMMAND_MAX]
 
     def change(entries):
-        mine = [e for e in entries if e.get("session") == session and not e.get("worked")][-RECENT:]
-        hit = next((e for e in reversed(mine) if similar(e["command"], command)), None)
+        hit = fixed_failure(entries)  # again under the lock: another hook may have marked it in between
         if hit is not None:
             hit["worked"] = safe
         return hit

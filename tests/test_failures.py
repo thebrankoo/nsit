@@ -1,5 +1,6 @@
 """Issue #13: the plugin learns from failed commands, so the next session doesn't fail the same way."""
 import json
+import os
 import re
 import unittest
 
@@ -356,6 +357,27 @@ class ReviewFindings(FailureTest):
         self.s.bash_ok(VITEST)
         self.s.add(failure_lesson())
         self.assertNotIn("from_failure", self.s.say("no, that is wrong, we do it the other way").context() or "")
+
+
+class ASuccessOnlyLooks(FailureTest):
+    """Issue #22: checking whether a successful command fixed a failure reads failures.json; it writes only on a fix."""
+
+    def test_a_success_with_no_failure_on_record_creates_no_failure_files(self):
+        r = self.s.bash_ok("ls")
+        self.assertEqual(r.code, 0, r)
+        self.assertFalse((self.project.store / "failures.json").exists())
+        self.assertFalse((self.project.store / "failures.lock").exists())
+
+    def test_an_unrelated_success_after_a_failure_leaves_failures_json_untouched(self):
+        self.s.bash_failed("npm test", NPM_ERR)
+        kept = self.project.store / "failures.json"
+        before = kept.read_bytes()
+        old = 1_000_000_000  # an old time, so a rewrite can't land on the same one
+        os.utime(kept, ns=(old, old))
+        r = self.s.bash_ok("git status")
+        self.assertEqual(r.code, 0, r)
+        self.assertEqual(kept.read_bytes(), before)
+        self.assertEqual(kept.stat().st_mtime_ns, old)
 
 
 class Plumbing(unittest.TestCase):
