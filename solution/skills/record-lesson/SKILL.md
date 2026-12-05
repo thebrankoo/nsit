@@ -50,8 +50,27 @@ Fields:
   - `"tasks"`: 2 to 5 lowercase keywords for when the person's message is about it, e.g. `["checkout", "cart"]`;
   - `{"always": true}` only for a rule that truly applies everywhere in the project. Always-on lessons are shown at every session start, so keep them few.
 - `until` (optional): when it stops applying, as text (`"until the redesign is merged"`).
+- `target` and `polarity` (optional): when the rule is about one checkable thing, name it (`"target": "package manager"`) and say whether the rule forbids or requires it (`"polarity": "forbid"` or `"require"`). Two rules about the same target in overlapping scopes are then known to conflict.
 
 If `nsit add` refuses, it says what is missing. Fix the JSON and run it again in the same turn. A refusal that says a field "still looks like a secret" means a path, command, task or anchor holds one: describe it instead ("the deploy key file"). Anything secret-looking in `rule`, `why` or `words` is replaced by `[REDACTED:<kind>]` before it is kept.
+
+## When it may contradict or repeat a lesson
+
+`nsit add` checks the active lessons first. If the new lesson may conflict with one, or repeat it, it refuses, writes nothing and lists the candidates:
+
+```
+nsit add: nothing was recorded. This lesson may conflict with, or repeat, a lesson that is already active:
+  - L-0001 Use pnpm to install packages. [possible conflict: shares install, package; same scope]
+```
+
+Read the list, decide, and run the same command again with exactly one of these (the same `nsit add`, heredoc and all):
+
+- `nsit add --supersedes L-0001 <<'EOF'`: the new lesson replaces the old one (the person changed their mind). The old one moves to the archive, linked from the new one. Repeat `--supersedes <id>` to replace several.
+- `nsit add --update L-0001 <<'EOF'`: it is the same lesson, reworded or improved. L-0001 is rewritten with the new text and keeps its id.
+- `nsit add --distinct <<'EOF'`: they do not conflict (another subject in the same scope): keep both.
+
+Saying the same thing again is not a conflict: the same rule in the same scope just updates the existing lesson.
+
 
 ## Examples
 

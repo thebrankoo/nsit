@@ -102,6 +102,7 @@ def from_input(data, turn, lesson_id, time, failure=None):
     if not (isinstance(anchors, list) and all(isinstance(a, str) for a in anchors)):
         problems.append('anchors must be a list of paths, e.g. "anchors": ["src/billing/fees.js"]')
     evidence = _evidence(failure, source, scope, problems)
+    target, polarity = _target_polarity(data.get("target"), data.get("polarity"), problems)
     if problems:
         raise Invalid(problems)
 
@@ -117,10 +118,25 @@ def from_input(data, turn, lesson_id, time, failure=None):
         "anchors": anchors,
         "violations": 0,
         "supersedes": None,
-        "target": data.get("target"),
-        "polarity": data.get("polarity"),
+        "target": target,
+        "polarity": polarity,
         "evidence": evidence,
     }
+
+
+POLARITIES = ("forbid", "require")
+
+
+def _target_polarity(target, polarity, problems):
+    """`target` names the one thing a rule is about ("package manager"), `polarity` says whether the rule
+    forbids or requires it. Both are optional; together they let `nsit add` find a contradiction for certain."""
+    if target is not None and not _text(target):
+        problems.append('target must be a short phrase naming the one thing the rule is about, '
+                        'e.g. "target": "package manager"')
+    if polarity is not None and polarity not in POLARITIES:
+        problems.append('polarity must be "forbid" or "require": whether the rule forbids or requires its target')
+        polarity = None
+    return (_text(target) or None), polarity
 
 
 def _evidence(failure, source, scope, problems):

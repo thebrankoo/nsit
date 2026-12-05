@@ -19,9 +19,10 @@ def body(fm):
     parts = [f"# {fm.get('id')}: {fm.get('rule')}", "",
              "## Rule", "", fm.get("rule") or "", "",
              "## Why", "", fm.get("why") or "", "",
-             "## Where it came from", "", _source(fm.get("source") or {}) + _evidence(fm.get("evidence")), "",
+             "## Where it came from", "",
+             _source(fm.get("source") or {}) + _evidence(fm.get("evidence")) + _replaces(fm.get("supersedes")), "",
              "## Where it applies", "", _scope(fm), "",
-             "## Ends when", "", _until(fm.get("until")), ""]
+             "## Ends when", "", _until(fm.get("until")) + _archived(fm.get("archived")), ""]
     return "\n".join(parts)
 
 
@@ -101,6 +102,21 @@ def _evidence(evidence):
     if evidence.get("worked"):
         lines.append(f"Worked: `{evidence['worked']}`")
     return "\n\n" + "\n".join(lines)
+
+
+def _replaces(ids):
+    """The lessons this one replaced, which moved to the archive folder next to the lessons."""
+    if not ids:
+        return ""
+    ids = ids if isinstance(ids, list) else [ids]
+    return "\n\nReplaces " + ", ".join(str(i) for i in ids) + " (kept in `archive/`, named by id)."
+
+
+def _archived(archived):
+    """For a lesson in the archive: when and why it left the active lessons."""
+    if not isinstance(archived, dict):
+        return ""
+    return f"\n\nArchived {archived.get('time') or 'at an unknown time'}: {archived.get('reason') or 'no reason given'}."
 
 
 def _scope(fm):

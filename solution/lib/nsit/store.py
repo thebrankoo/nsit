@@ -64,6 +64,7 @@ class Store:
         self.root = Path(root)
         self.dir = self.root / STORE_DIR
         self.lessons_dir = self.dir / "lessons"
+        self.archive_dir = self.lessons_dir / "archive"
         self.state_dir = self.dir / ".state"
         self.log_file = self.dir / "log.jsonl"
 
@@ -162,6 +163,19 @@ class Store:
             if fm.get("id"):
                 out.append((f, fm))
         return out
+
+    def archive_lesson(self, path, fm, reason, **links):
+        """Move a lesson that no longer applies into lessons/archive/, keeping it readable as history: its
+        status becomes `links["status"]` (default "superseded"), `archived` records when and why, and any other
+        `links` (e.g. superseded_by) are kept in its frontmatter. Returns the archived file's path."""
+        status = links.pop("status", "superseded")
+        fm = {**fm, "status": status, **links, "archived": {"time": now(), "reason": reason}}
+        target = self.archive_dir / path.name
+        self.archive_dir.mkdir(parents=True, exist_ok=True)
+        self.write_lesson(fm, target)
+        if path.resolve() != target.resolve():
+            path.unlink(missing_ok=True)
+        return target
 
     def next_id(self):
         top = 0
