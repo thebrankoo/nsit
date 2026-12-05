@@ -2,7 +2,44 @@
 
 A Claude Code plugin that keeps what a person tells Claude once (decisions, corrections, failures) and brings it back where and when it applies. See `GLOSSARY.md` for the words it uses and `docs/adr/` for why it works the way it does.
 
-_Install instructions and the full list of what it writes are still to come (issue #14). This section is the part that has to be there from the start: the model call._
+## What it does
+
+You tell Claude something once ("money is always integer cents", "never use `--no-verify`", "until the redesign is merged, leave `src/legacy/` alone") and the plugin keeps it as a **lesson**, then puts it in front of Claude again where and when it applies, in later sessions too.
+
+- **Catches** decisions and corrections in your messages (phrase patterns plus the background model check below), and commands that failed and then worked. Claude records each one with the `nsit` command; a lesson that was not recorded is kept as a draft.
+- **Shows** a lesson only where it applies: always-on lessons at session start (within 8 lines), the rest when Claude first touches a path, command or task in its scope.
+- **Enforces** it in three strengths: *remind* (shown), *gate* (the first in-scope edit is refused once, with the lesson as the reason) and *block* (an action that breaks a checkable rule is refused every time). A lesson broken a second time moves up a level.
+- **Keeps itself tidy**: refuses a lesson that contradicts or repeats another, ends a lesson when its end condition is met (branch merged, date, path appears or goes away), notices lessons and `CLAUDE.md` lines that name paths that no longer exist, and fixes a contradicting or moved `CLAUDE.md` line in place (never appending, and only with your approval of the edit).
+- **Never keeps a secret**: free text is redacted before it is written anywhere, and a lesson that still holds a secret is refused.
+
+## Install
+
+Needs Claude Code and `python3` and `git` on the PATH (if either is missing the hooks do nothing and exit quietly).
+
+```
+/plugin marketplace add thebrankoo/nsit
+/plugin install never-say-it-twice@never-say-it-twice
+```
+
+Or from a shell: `claude plugin marketplace add thebrankoo/nsit --scope project` then `claude plugin install never-say-it-twice@never-say-it-twice --scope project`. To try a local clone instead, use its path in place of `thebrankoo/nsit`, or run `claude --plugin-dir /full/path/to/nsit/solution`, or `./try-plugin <project folder>` to try it on another project with none of your own setup.
+
+Then work as usual. There is nothing to configure: the hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PreCompact`, `Stop`) all go through one dispatcher, and two skills (`record-lesson`, `fix-instructions`) tell Claude how to record a lesson and how to repair instructions. Ask Claude to run `nsit list` to see what is kept; `nsit help` lists the other commands (`add`, `skip`, `discard`, `end`, `fix-instructions`).
+
+## What it writes, and where
+
+Everything is in the project, under `.claude/nsit/`. Nothing is written to your home folder, and the plugin has no server; the only thing that leaves your machine is the background model check described below.
+
+| Path | What | In git? |
+| --- | --- | --- |
+| `.claude/nsit/lessons/L-0001-<words>.md` | One file per active lesson: frontmatter (rule, why, source, scope, mode, end condition) and a readable body | committed, yours to review |
+| `.claude/nsit/lessons/archive/` | Lessons that ended or were replaced, with the reason; never shown to Claude again | committed |
+| `.claude/nsit/log.jsonl` | Append-only history of every change to the lessons | committed |
+| `.claude/nsit/drafts/D-0001.md` | Remarks flagged as lessons but never recorded | gitignored |
+| `.claude/nsit/failures.json` | The latest failed commands, kept across sessions | gitignored |
+| `.claude/nsit/.state/` | Session scratch (the current turn, what was already shown, judge verdicts); cleared at every session start | gitignored |
+| `.claude/nsit/.gitignore` | Created by the plugin to keep the gitignored items above out of git | committed |
+
+The plugin edits `CLAUDE.md` or `.claude/rules/` only to fix an existing line in place, through Claude's own Edit tool, so you approve each edit. It never adds a lesson to them. Secrets (keys, tokens, passwords) are redacted before anything is written, and nothing is copied from conversation transcripts.
 
 ## The model call
 
