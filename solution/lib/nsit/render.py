@@ -20,7 +20,8 @@ def body(fm):
     parts = [f"# {fm.get('id')}: {fm.get('rule')}", "",
              "## Rule", "", fm.get("rule") or "", "",
              "## Why", "", fm.get("why") or "", "",
-             "## Where it came from", "", _source(fm.get("source") or {}) + _evidence(fm.get("evidence")), "",
+             "## Where it came from", "",
+             _source(fm.get("source") or {}) + _evidence(fm.get("evidence")) + _replaces(fm.get("supersedes")), "",
              "## Where it applies", "", _scope(fm), "",
              "## Ends when", "", _until(fm.get("until")), ""]
     if fm.get("ended"):
@@ -114,6 +115,13 @@ def _evidence(evidence):
     return "\n\n" + "\n".join(lines)
 
 
+def _replaces(ids):
+    """The lessons this one replaced, which moved to the archive folder next to the lessons."""
+    if not ids:
+        return ""
+    return "\n\nReplaces " + ", ".join(str(i) for i in ids) + " (kept in `archive/`, named by id)."
+
+
 def _scope(fm):
     scope = fm.get("scope") or {}
     parts = []
@@ -139,7 +147,8 @@ def _until(until):
 
 
 def _ended(ended):
-    who = "the plugin, its end condition was met" if ended.get("by") == "condition" else "Claude, with `nsit end`"
+    who = {"condition": "the plugin, its end condition was met",
+           "supersede": "the plugin, a newer lesson replaced it"}.get(ended.get("by"), "Claude, with `nsit end`")
     return f"At {ended.get('time')}, by {who}: {ended.get('reason')}"
 
 

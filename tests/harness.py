@@ -165,9 +165,10 @@ class Session:
             payload.update(agent_id=agent_id, agent_type="general-purpose")
         return self.p.hook(payload)
 
-    def add(self, lesson):
-        """Claude records a lesson: the PreToolUse check, then the CLI itself."""
-        return self.p.nsit("add", stdin=json.dumps(lesson))
+    def add(self, lesson, *flags):
+        """Claude records a lesson: the PreToolUse check, then the CLI itself. `flags` are what Claude adds
+        when `nsit add` asks it to decide about a possible conflict (--distinct, --supersedes L-0001, ...)."""
+        return self.p.nsit("add", *flags, stdin=json.dumps(lesson))
 
     def compact(self):
         """The context was summarised: Claude Code starts the session again with source "compact"."""

@@ -62,7 +62,11 @@ Said of a lesson or instruction whose anchors (paths it names) no longer exist.
 _Avoid_: outdated, expired
 
 **Superseded**:
-Said of a lesson replaced by a newer lesson that contradicts it.
+Said of a lesson replaced by a newer lesson that contradicts it. The old lesson moves to the archive and the new one names it.
+
+**Possible conflict**:
+An active lesson that a new lesson may contradict or repeat: it has the same target in an overlapping scope, words in common, or the very same scope. `nsit add` refuses until Claude chooses to supersede it, update it or keep both as distinct. Opposite polarity on the same target is a certain conflict, which cannot be kept as distinct.
+_Avoid_: clash, collision
 
 **Ended**:
 Said of a lesson whose end condition was met, or that Claude ended with `nsit end`. It moves to the archive with the reason it ended.

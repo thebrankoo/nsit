@@ -194,6 +194,19 @@ class Store:
         self.append_log({"action": "end", "id": fm["id"], "by": how, "reason": ended["ended"]["reason"]})
         return ended
 
+    def supersede_lesson(self, path, fm, by):
+        """Move a lesson that a newer lesson `by` (its id) replaced to the archive, linked to it, the way
+        end_lesson moves an ended one. Raises redact.SecretRefused, leaving the lesson where it was."""
+        if not path.exists():
+            return None
+        done = {**fm, "status": "superseded", "superseded_by": by,
+                "ended": {"reason": f"superseded by {by}", "by": "supersede", "time": now()}}
+        self.archive_dir.mkdir(parents=True, exist_ok=True)
+        dest, done = self.write_lesson(done, self.archive_dir / path.name)
+        path.unlink(missing_ok=True)
+        self.append_log({"action": "supersede", "id": fm["id"], "by": by})
+        return dest
+
     def write_lesson(self, fm, path=None):
         """Write a lesson file; the body is always generated from the frontmatter. Free text is redacted and
         anything else that looks like a secret refuses the write (redact.SecretRefused). Returns the path

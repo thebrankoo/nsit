@@ -22,7 +22,7 @@ class ScopedLessonTest(PluginTest):
 
     def record(self, *lessons):
         for data in lessons:
-            r = self.s.add(data)
+            r = self.s.add(data, "--distinct")
             self.assertEqual(r.code, 0, r)
 
 
@@ -299,7 +299,7 @@ class AlwaysOnWarning(PluginTest):
         s.start()
         s.say("rules")
         for i in range(n):
-            self.assertEqual(s.add(lesson(rule=f"Rule number {i:02d}.")).code, 0)
+            self.assertEqual(s.add(lesson(rule=f"Rule number {i:02d}."), "--distinct").code, 0)
         return Session(self.project).start()
 
     def test_more_than_eight_always_on_lessons_warn_the_person(self):

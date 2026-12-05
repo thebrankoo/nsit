@@ -158,7 +158,7 @@ class Digest(PluginTest):
         s.say("rules")
         for i in range(n):
             rule = f"Rule number {i:02d} " + "x" * rule_len + "."
-            r = s.add(lesson(rule=rule))
+            r = s.add(lesson(rule=rule), "--distinct")
             self.assertEqual(r.code, 0, r)
 
     def lesson_lines(self, ctx):

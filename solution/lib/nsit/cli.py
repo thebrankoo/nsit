@@ -2,7 +2,7 @@
 so Claude can fix the call in the same turn."""
 import json
 
-from . import drafts, ending, failures
+from . import conflicts, drafts, ending, failures
 from . import lesson as lessonfmt
 from . import redact
 from .store import Store, now, root_for_cli
@@ -12,6 +12,9 @@ USAGE = """usage: nsit <command>
   nsit add <<'EOF'      record a lesson, given as one JSON object on stdin:
   {"rule": "...", "why": "...", "source": {"by": "user", "words": "..."}, "scope": {...}}
   EOF
+                        if it may conflict with or repeat an active lesson it is refused, listing them: run it
+                        again with --supersedes <id> (replace it, repeatable), --update <id> (rewrite it with
+                        this) or --distinct (keep both)
   nsit skip --reason "..."
                         the person's last message was not a lesson (a one-off request): say so, silently
   nsit discard <id>     drop a draft (D-0001) that is not worth keeping
@@ -46,9 +49,8 @@ def main(argv, stdin, stdout, stderr):
 
 
 def add(store, args, stdin, stdout, stderr):
-    if args:
-        stderr.write(f"nsit add: unexpected arguments {' '.join(args)}. The lesson goes on stdin:\n"
-                     f"nsit add <<'EOF'\n{lessonfmt.EXAMPLE}\nEOF\n")
+    choice = _choice(args, stderr)
+    if choice is None:
         return 2
     raw = stdin.read()
     if not raw.strip():
@@ -79,25 +81,53 @@ def add(store, args, stdin, stdout, stderr):
             return 2
         fm = lessonfmt.from_input(data, store.read_turn(), store.next_id(), now(), failure)
         ending.on_add(store, fm)
-        path, fm = store.write_lesson(fm)
+        decision = _decide(store, fm, choice, stderr)
+        if decision is None:
+            return 2
+        replaced = []
+        if decision["kind"] == "update":
+            old_path, old = decision["target"]
+            fm = _as_update(fm, old)
+            path, fm = store.write_lesson(fm, old_path)
+        else:
+            if decision["kind"] == "supersede":
+                replaced = decision["targets"]
+                fm["supersedes"] = [old["id"] for _, old in replaced]
+            path, fm = store.write_lesson(fm)
     except redact.SecretRefused as e:
         return _refuse(stderr, e)
     except lessonfmt.Invalid as e:
         stderr.write("nsit add: nothing was recorded. Fix this and run it again:\n"
                      + "".join(f"  - {p}\n" for p in e.problems))
         return 2
-    store.append_log({"action": "add", "id": fm["id"], "session": fm["source"].get("session"),
-                      "lesson": fm})
+    updated = decision["kind"] == "update"
+    store.append_log({"action": "update" if updated else "add", "id": fm["id"],
+                      "session": fm["source"].get("session"), "lesson": fm})
+    archived = []
+    for old_path, old in replaced:
+        try:
+            target = store.supersede_lesson(old_path, old, fm["id"])
+        except redact.SecretRefused as e:  # the new lesson is kept; the old one stays active until it is cleaned
+            stderr.write(f"nsit add: {fm['id']} was recorded, but {old['id']} could not be archived: its "
+                         f"{e.field!r} still looks like a secret. Edit {old_path.name} to remove it, then archive it.\n")
+            continue
+        if target:
+            archived.append((old["id"], target))
     if failure:
         failures.mark_lesson(store, failure["id"], fm["id"])
     if from_draft:  # completes an earlier remark: says nothing about the one flagged in this turn
         drafts.remove(store, from_draft)
         store.append_log({"action": "complete-draft", "draft": from_draft, "id": fm["id"]})
     elif not (failure and lessonfmt.is_failure(fm)):  # a lesson learned from a command says nothing about the remark
-        _settle_turn(store, "add", fm["id"])
+        _settle_turn(store, "update" if updated else "add", fm["id"])
     where = ("always-on: shown at the start of every session" if lessonfmt.is_always_on(fm)
              else "shown where its scope applies")
-    stdout.write(f"Recorded {fm['id']}: {fm['rule']} ({where}). File: {path.relative_to(store.root)}\n")
+    rel = path.relative_to(store.root)
+    stdout.write(f"{'Updated' if updated else 'Recorded'} {fm['id']}: {fm['rule']} ({where}). File: {rel}\n")
+    if updated and choice["kind"] == "distinct":
+        stdout.write("It was the same rule in the same scope as that lesson, so --distinct was not applied.\n")
+    for old_id, target in archived:
+        stdout.write(f"Superseded {old_id}: moved to {target.relative_to(store.root)}\n")
     return 0
 
 
@@ -108,6 +138,104 @@ def _option(args, flag):
     if len(args) == 1 and args[0].startswith(flag + "="):
         return args[0][len(flag) + 1:]
     return None
+
+
+KINDS = {"--supersedes": "supersede", "--update": "update", "--distinct": "distinct"}
+
+
+def _choice(args, stderr):
+    """What Claude decided about a possible conflict, from the arguments of `nsit add`:
+    {"kind": "supersede" | "update" | "distinct" | None (nothing decided), "ids": [lesson ids]}.
+    None, after saying what is wrong, if the arguments make no sense (the caller exits 2)."""
+    kind, ids, i = None, [], 0
+    while i < len(args):
+        name, eq, value = args[i].partition("=")
+        i += 1
+        problem = None
+        if name not in KINDS:
+            problem = (f"unexpected argument {name!r}. The lesson goes on stdin; the only options are "
+                       f"{', '.join(KINDS)} (--supersedes and --update take a lesson id).")
+        elif name == "--distinct":
+            problem = "--distinct takes no value." if eq else None
+        elif not eq:
+            if i < len(args) and not args[i].startswith("--"):
+                value, i = args[i], i + 1
+            else:
+                problem = f"{name} needs the id of an active lesson, e.g. {name} L-0001."
+        if not problem and kind and not (kind == KINDS[name] == "supersede"):
+            problem = ("give only one of --supersedes <id>, --update <id> and --distinct: they are three "
+                       "different answers to the same question.")
+        if not problem and name == "--update" and ids:
+            problem = "--update takes one lesson id."
+        if problem:
+            stderr.write(f"nsit add: nothing was recorded. {problem}\n")
+            return None
+        kind = KINDS[name]
+        if name != "--distinct":
+            ids.append(value.strip())
+    return {"kind": kind, "ids": ids}
+
+
+def _decide(store, fm, choice, stderr):
+    """Settle what `nsit add` does with the validated lesson `fm`: {"kind": "add"}, {"kind": "supersede",
+    "targets": [(path, lesson)]} or {"kind": "update", "target": (path, lesson)}. Refuses (None, after saying
+    so) when a conflict is possible and nothing was decided."""
+    active = [(p, f) for p, f in store.lessons() if f.get("status") == "active"]
+    by_id = {f["id"]: (p, f) for p, f in active}
+    kind = choice["kind"]
+    if kind in ("supersede", "update"):
+        missing = [i for i in choice["ids"] if i not in by_id]
+        if missing:
+            have = ", ".join(by_id) or "none"
+            stderr.write(f"nsit add: nothing was recorded. There is no active lesson {', '.join(missing)} to "
+                         f"{'replace' if kind == 'supersede' else 'update'} (active lessons: {have}; `nsit list`).\n")
+            return None
+        if kind == "update":
+            return {"kind": "update", "target": by_id[choice["ids"][0]]}
+        return {"kind": "supersede", "targets": [by_id[i] for i in dict.fromkeys(choice["ids"])]}
+    dup = conflicts.duplicate_of(active, fm)
+    if dup:  # the same rule in the same scope: nothing to decide, it is the lesson again
+        return {"kind": "update", "target": dup}
+    found = conflicts.candidates(active, fm)
+    certain = [c["lesson"]["id"] for c in found if c["certain"]]
+    if kind == "distinct" and certain:  # a contradiction is never kept next to what it contradicts
+        stderr.write(f"nsit add: nothing was recorded. {', '.join(certain)} contradicts this lesson for certain "
+                     f"(same target, one forbids and the other requires it), so they cannot both stay. Run it "
+                     f"again with --supersedes {certain[0]} (the new one replaces it) or --update {certain[0]}.\n")
+        return None
+    if kind == "distinct" or not found:
+        return {"kind": "add"}
+    first = found[0]["lesson"]["id"]
+    lines = "".join(f"  - {_candidate(c)}\n" for c in found)
+    stderr.write(
+        "nsit add: nothing was recorded. This lesson may conflict with, or repeat, a lesson that is already active:\n"
+        f"{lines}"
+        "Decide which it is, then run the same command again with one of:\n"
+        f"  --supersedes {first}   the new lesson replaces it: the old one moves to the archive, linked from the new one\n"
+        f"  --update {first}       it is the same lesson, reworded or improved: rewrite {first} with this one\n"
+        "  --distinct            they do not conflict: keep both\n"
+        + ("(--supersedes can be repeated to replace several.)\n" if len(found) > 1 else ""))
+    return None
+
+
+def _candidate(c):
+    fm = c["lesson"]
+    try:
+        fm = redact.clean(fm, free=lessonfmt.FREE_TEXT)
+        rule = fm.get("rule") or ""
+    except redact.SecretRefused:
+        rule = "(withheld: it holds something that looks like a secret)"
+    rule = rule if len(rule) <= 120 else rule[:119].rstrip() + "…"
+    return f"{fm.get('id')} {rule} [{c['why']}]"
+
+
+def _as_update(new, old):
+    """The new lesson written over `old`: it keeps the old id, mode, violation count and what it replaced."""
+    out = {**new, "id": old["id"], "mode": old.get("mode") or new["mode"], "violations": old.get("violations") or 0,
+           "supersedes": old.get("supersedes")}
+    for k, v in old.items():  # anything else kept on the old lesson (hand-added keys) stays
+        out.setdefault(k, v)
+    return out
 
 
 def skip(store, args, stderr):

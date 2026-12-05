@@ -26,7 +26,7 @@ class GateTest(PluginTest):
 
     def record(self, *lessons, mode="gate"):
         for data in lessons:
-            self.assertEqual(self.s.add(data).code, 0)
+            self.assertEqual(self.s.add(data, "--distinct").code, 0)
         if mode != "remind":
             for f in self.project.lesson_files():
                 self.project.set_mode("-".join(f.name.split("-")[:2]), mode)
@@ -88,7 +88,7 @@ class FirstEdit(GateTest):
 
     def test_several_gated_lessons_come_in_one_refusal_and_the_retry_passes(self):
         for i in range(1, 8):
-            self.s.add(lesson(rule=f"Billing rule {i}.", scope={"paths": ["src/billing/**"]}))
+            self.s.add(lesson(rule=f"Billing rule {i}.", scope={"paths": ["src/billing/**"]}), "--distinct")
         for i in range(1, 8):
             self.project.set_mode(f"L-{i:04d}", "block" if i == 4 else "gate")
         _, reason = decision(self.s.pre_edit("src/billing/fees.js"))
@@ -180,7 +180,7 @@ class NewFiles(GateTest):
 
     def test_gate_and_reminders_for_a_new_file_come_in_one_refusal(self):
         self.s.add(BILLING)
-        self.s.add(lesson(rule="Billing files carry a header.", scope={"paths": ["src/billing/**"]}))
+        self.s.add(lesson(rule="Billing files carry a header.", scope={"paths": ["src/billing/**"]}), "--distinct")
         self.project.set_mode("L-0001", "gate")
         _, reason = decision(self.s.pre_edit("src/billing/refund.js", tool="Write"))
         self.assertIn("integer cents", reason)
