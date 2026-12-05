@@ -5,7 +5,7 @@ from . import lesson as lessonfmt
 from . import scope as scopes
 
 LINE_MAX = 160          # one lesson line
-DIGEST_LINES = 8        # the whole session-start output, instruction and count line included
+DIGEST_LINES = 8        # the whole always-on output (session start or subagent start), header and count line included
 DIGEST_CHARS = 1500     # likewise
 
 STANDING_INSTRUCTION = (
@@ -101,7 +101,7 @@ def repeated(lessons):
 
 
 def always_on_warning(count):
-    return (f"[nsit] {count} always-on lessons are shown at the start of every session, which crowds the context. "
+    return (f"[nsit] {count} always-on lessons are shown at the start of every session and to every subagent, which crowds the context. "
             f"Scope some to paths or tasks: run `nsit list` and ask Claude to narrow the ones that don't apply everywhere.")
 
 
@@ -178,7 +178,7 @@ def _scope(fm):
         if scope.get(key):
             parts.append(f"{label}: " + ", ".join(f"`{x}`" for x in scope[key]))
     if lessonfmt.is_always_on(fm):
-        parts.insert(0, "Everywhere in this project (always-on, shown at every session start).")
+        parts.insert(0, "Everywhere in this project (always-on, shown at every session start and to every subagent).")
     return "\n".join(parts)
 
 

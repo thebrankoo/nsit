@@ -5,6 +5,7 @@ import unittest
 
 from harness import PLUGIN, PluginTest, Session, lesson
 
+DIGEST_LINES, DIGEST_CHARS = 8, 1500  # the limits of the session-start digest (spec: 8 lines, 1,500 characters)
 BODY = "Ab3dE5gH7jK9mN1pQ3sT5vW7yZ"  # long enough for every token shape
 CENTS = lesson()
 PNPM = lesson(rule="Use pnpm, not npm.", why="npm rewrites the lockfile.")
@@ -28,7 +29,7 @@ class SubagentStartTest(PluginTest):
         return Session(self.project, self.s.id).subagent_start()
 
     def lines(self, ctx):
-        return [l for l in ctx.splitlines() if l.startswith("- ")]
+        return [line for line in ctx.splitlines() if line.startswith("- ")]
 
 
 class TheLessonsAreGiven(SubagentStartTest):
@@ -94,12 +95,12 @@ class WhatStaysOut(SubagentStartTest):
 
     def test_an_ended_lesson_stays_out(self):
         self.record(CENTS, PNPM)
-        r = self.p_end("L-0001")
+        self.end_lesson("L-0001")
         ctx = self.subagent().context()
         self.assertNotIn("integer cents", ctx)
         self.assertIn("pnpm", ctx)
 
-    def p_end(self, lesson_id):
+    def end_lesson(self, lesson_id):
         r = self.project.nsit("end", lesson_id, "--because", "it no longer holds")
         self.assertEqual(r.code, 0, r)
 
@@ -145,8 +146,8 @@ class TheSameLimitsAsSessionStart(SubagentStartTest):
             self.record(lesson(rule=rule))
 
     def assert_within_caps(self, ctx):
-        self.assertLessEqual(len(ctx.splitlines()), 8, ctx)
-        self.assertLessEqual(len(ctx), 1500, ctx)
+        self.assertLessEqual(len(ctx.splitlines()), DIGEST_LINES, ctx)
+        self.assertLessEqual(len(ctx), DIGEST_CHARS, ctx)
 
     def test_more_than_fit_ends_with_the_and_n_more_line(self):
         self.add_many(11)
@@ -167,8 +168,8 @@ class TheSameLimitsAsSessionStart(SubagentStartTest):
         self.add_many(11)
         at_start = self.lines(Session(self.project).start().context())
         at_subagent = self.lines(self.subagent().context())
-        self.assertEqual([l for l in at_subagent if "more always-on" not in l],
-                         [l for l in at_start if "more always-on" not in l])
+        self.assertEqual([x for x in at_subagent if "more always-on" not in x],
+                         [x for x in at_start if "more always-on" not in x])
 
     def test_the_warning_stays_at_session_start(self):
         self.add_many(9)
@@ -213,6 +214,19 @@ class ReadOnlyAndSafe(SubagentStartTest):
         self.assertNotIn("push with", r.out)
         self.assertIn("pnpm", r.context())
         self.assertEqual(self.snapshot(), before)  # the file still holds it: session start cleans it, not this
+
+    def test_a_lesson_with_a_secret_in_a_path_is_left_out(self):
+        self.record(lesson(rule="Keep out of legacy.", scope={"paths": ["src/**"]}, anchors=["src/billing.py"]), PNPM)
+        path = next(f for f in self.project.lesson_files() if f.name.startswith("L-0001"))
+        path.write_text(path.read_text().replace("src/billing.py", "deploy/" + BODY + "9bC2eF"))
+        # make it always-on too, so only the secret decides
+        path.write_text(path.read_text().replace('"paths": ["src/**"]', '"always": true'))
+        before = self.snapshot()
+        ctx = self.subagent().context()
+        self.assertNotIn(BODY, ctx)
+        self.assertNotIn("Keep out of legacy", ctx)
+        self.assertIn("pnpm", ctx)
+        self.assertEqual(self.snapshot(), before)
 
     def test_only_a_secret_lesson_means_nothing_is_printed(self):
         self.record(CENTS)

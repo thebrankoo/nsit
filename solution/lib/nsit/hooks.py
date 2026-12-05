@@ -85,7 +85,7 @@ def session_start(payload, store):
             skipped.append(f"{fm.get('id')} ({e.field})")
             continue
         store.rerender(path, fm)
-        if fm.get("status") == "active" and lessonfmt.is_always_on(fm):
+        if _is_active_always_on(fm):
             always_on.append(fm)
     text = render.session_start(always_on)
     if skipped:
@@ -105,6 +105,11 @@ def session_start(payload, store):
     return out
 
 
+def _is_active_always_on(fm):
+    """The lessons shown in the always-on digest, at session start and to a starting subagent."""
+    return fm.get("status") == "active" and lessonfmt.is_always_on(fm)
+
+
 def subagent_start(payload, store):
     """A subagent starts with an empty context: give it the active always-on lessons, nothing else (no standing
     instruction, no reports, no warning). Read-only, since subagents start in parallel: nothing is written, not
@@ -112,7 +117,7 @@ def subagent_start(payload, store):
     start does that). Says nothing if there are none."""
     always_on = []
     for _, fm in store.lessons():
-        if fm.get("status") != "active" or not lessonfmt.is_always_on(fm):
+        if not _is_active_always_on(fm):
             continue
         try:
             if redact.clean(fm, free=lessonfmt.FREE_TEXT) != fm:

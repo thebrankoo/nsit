@@ -48,7 +48,7 @@ Fields:
   - `"paths"`: globs, e.g. `["src/billing/**"]`;
   - `"commands"`: regexes matched against Bash commands, e.g. `["^npm "]`;
   - `"tasks"`: 2 to 5 lowercase keywords for when the person's message is about it, e.g. `["checkout", "cart"]`;
-  - `{"always": true}` only for a rule that truly applies everywhere in the project. Always-on lessons are shown at every session start, so keep them few.
+  - `{"always": true}` only for a rule that truly applies everywhere in the project. Always-on lessons are shown at every session start and to every subagent when it starts, so keep them few.
 - `until` (optional): when it stops applying. Prefer a kind the plugin checks itself; it ends the lesson for you, at session start and after `git merge`, `pull` or `checkout`:
   - `{"kind": "branch_merged", "branch": "feature/redesign"}`: the branch is merged;
   - `{"kind": "date", "date": "2026-12-24"}`: that day has come (UTC);
