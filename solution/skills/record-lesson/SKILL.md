@@ -49,7 +49,12 @@ Fields:
   - `"commands"`: regexes matched against Bash commands, e.g. `["^npm "]`;
   - `"tasks"`: 2 to 5 lowercase keywords for when the person's message is about it, e.g. `["checkout", "cart"]`;
   - `{"always": true}` only for a rule that truly applies everywhere in the project. Always-on lessons are shown at every session start, so keep them few.
-- `until` (optional): when it stops applying, as text (`"until the redesign is merged"`).
+- `until` (optional): when it stops applying. Prefer a kind the plugin checks itself; it ends the lesson for you, at session start and after `git merge`, `pull` or `checkout`:
+  - `{"kind": "branch_merged", "branch": "feature/redesign"}`: the branch is merged;
+  - `{"kind": "date", "date": "2026-12-24"}`: that day has come (UTC);
+  - `{"kind": "path_exists", "path": "docs/migration-done.md"}` or `{"kind": "path_missing", "path": "src/legacy"}`: a path inside the project appears or goes away;
+  - plain text (`"until the vendor confirms the API freeze"`) for what only you can judge. It is shown with the lesson, and you end the lesson yourself when it is true (below).
+  A condition that already holds is refused: the lesson would end at once.
 
 If `nsit add` refuses, it says what is missing. Fix the JSON and run it again in the same turn. A refusal that says a field "still looks like a secret" means a path, command, task or anchor holds one: describe it instead ("the deploy key file"). Anything secret-looking in `rule`, `why` or `words` is replaced by `[REDACTED:<kind>]` before it is kept.
 
@@ -79,6 +84,16 @@ EOF
 ```
 
 `nsit list` shows the active lessons and the drafts.
+
+## Ending a lesson
+
+The plugin ends a lesson whose `branch_merged`, `date`, `path_exists` or `path_missing` condition is met and tells you in the session ("These lessons ended"): stop following them, no action needed. A lesson shown with `Ends when: <text>` is yours to end: when that has come true (the person said so, or you saw it), run
+
+```bash
+nsit end L-0001 --because "the vendor confirmed the API freeze on the 5th"
+```
+
+It moves the lesson to `.claude/nsit/lessons/archive/` with the reason, and it is never shown again. The same command ends any lesson the person says no longer applies.
 
 ## When a command failed
 

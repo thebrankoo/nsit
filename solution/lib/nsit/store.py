@@ -1,6 +1,7 @@
 """The store: everything the plugin keeps, all inside the project under `.claude/nsit/`.
 
     lessons/<id>-<slug>.md   one file per active or stale lesson (committed)
+    lessons/archive/         lessons that ended, with the reason (committed; never shown to Claude, see ending.py)
     log.jsonl                append-only change history (committed)
     drafts/D-<n>.md          remarks flagged as lessons but never recorded (gitignored, see drafts.py)
     failures.json            the latest failed commands, kept across sessions (gitignored, see failures.py)
@@ -64,6 +65,7 @@ class Store:
         self.root = Path(root)
         self.dir = self.root / STORE_DIR
         self.lessons_dir = self.dir / "lessons"
+        self.archive_dir = self.lessons_dir / "archive"
         self.state_dir = self.dir / ".state"
         self.log_file = self.dir / "log.jsonl"
 
@@ -163,6 +165,10 @@ class Store:
                 out.append((f, fm))
         return out
 
+    def active_lesson(self, lesson_id):
+        """(path, lesson) of the active lesson with this id, or None."""
+        return next(((p, fm) for p, fm in self.lessons() if fm.get("id") == lesson_id and fm.get("status") == "active"), None)
+
     def next_id(self):
         top = 0
         for f in self.dir.rglob("L-*.md") if self.dir.is_dir() else []:
@@ -170,6 +176,23 @@ class Store:
             if m:
                 top = max(top, int(m.group(1)))
         return f"L-{top + 1:04d}"
+
+    def today(self):
+        """The current day, UTC, as YYYY-MM-DD (the clock is `now`)."""
+        return now()[:10]
+
+    def end_lesson(self, path, fm, reason, how):
+        """Move a lesson to the archive, marked ended with the reason and who ended it ("condition": the plugin
+        saw it met; "claude": `nsit end`). The reason is redacted. Returns the archived lesson, or None if the
+        file was already gone (a parallel hook ended it first). Raises redact.SecretRefused, leaving the lesson."""
+        if not path.exists():
+            return None
+        ended = {**fm, "status": "ended", "ended": {"reason": " ".join(reason.split()), "by": how, "time": now()}}
+        self.archive_dir.mkdir(parents=True, exist_ok=True)
+        dest, ended = self.write_lesson(ended, self.archive_dir / path.name)
+        path.unlink(missing_ok=True)
+        self.append_log({"action": "end", "id": fm["id"], "by": how, "reason": ended["ended"]["reason"]})
+        return ended
 
     def write_lesson(self, fm, path=None):
         """Write a lesson file; the body is always generated from the frontmatter. Free text is redacted and

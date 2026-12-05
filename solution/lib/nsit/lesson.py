@@ -2,21 +2,30 @@
 and a body under five fixed headings, always generated from the frontmatter."""
 import json
 import re
+from datetime import datetime
 
 from . import render
 from . import scope as scope_
 
 KEYS = ["id", "status", "mode", "rule", "why", "source", "scope", "until", "anchors", "violations",
-        "supersedes", "target", "polarity", "evidence"]
-OPTIONAL = {"target", "polarity", "evidence"}  # written only when set
-FREE_TEXT = {"rule", "why", "source.words", "until.text", "evidence.command", "evidence.error", "evidence.worked"}  # redacted; every other field is only checked
+        "supersedes", "target", "polarity", "evidence", "ended"]
+OPTIONAL = {"target", "polarity", "evidence", "ended"}  # written only when set
+FREE_TEXT = {"rule", "why", "source.words", "until.text", "evidence.command", "evidence.error", "evidence.worked",
+             "ended.reason"}  # redacted; every other field is only checked
 INPUT_FREE_TEXT = FREE_TEXT | {"source", "until"}  # `source` and `until` may also be given as plain text
 
 INPUT_KEYS = {"rule", "why", "source", "scope", "until", "anchors", "target", "polarity"}
 SCOPE_LISTS = ("paths", "commands", "tasks")
 TASK_KEYWORDS = (2, 5)  # a task scope is 2 to 5 lowercase single words
 MODE_ORDER = {"block": 0, "gate": 1, "remind": 2}  # most enforced first
-UNTIL_KINDS = {"branch_merged", "date", "path_exists", "path_missing", "text"}
+UNTIL_FIELD = {"branch_merged": "branch", "date": "date", "path_exists": "path", "path_missing": "path", "text": "text"}
+UNTIL_KINDS = set(UNTIL_FIELD)  # each kind names one field
+UNTIL_EXAMPLES = {"branch_merged": {"kind": "branch_merged", "branch": "feature/redesign"},
+                  "date": {"kind": "date", "date": "2026-12-24"},
+                  "path_exists": {"kind": "path_exists", "path": "docs/migration-done.md"},
+                  "path_missing": {"kind": "path_missing", "path": "src/legacy"},
+                  "text": {"kind": "text", "text": "the redesign has shipped"}}
+UNTIL_EXAMPLE = ", ".join(json.dumps(UNTIL_EXAMPLES[k]) for k in sorted(UNTIL_EXAMPLES))
 
 EXAMPLE = ('{"rule": "...", "why": "...", "source": {"by": "user", "words": "<their words>"}, '
            '"scope": {"paths": ["src/billing/**"]}}')
@@ -201,11 +210,44 @@ def _until(v, problems):
         return None
     if isinstance(v, str):
         return {"kind": "text", "text": v.strip()}
-    if isinstance(v, dict) and v.get("kind") in UNTIL_KINDS:
-        return v
-    problems.append(f'until must be text ("until the redesign is merged") or an object with kind one of '
-                    f'{", ".join(sorted(UNTIL_KINDS))}')
-    return None
+    if not (isinstance(v, dict) and v.get("kind") in UNTIL_KINDS):
+        problems.append(f"until must be text (\"until the redesign is merged\") or one of {UNTIL_EXAMPLE}")
+        return None
+    kind, field = v["kind"], UNTIL_FIELD[v["kind"]]
+    extra = sorted(set(v) - {"kind", field})
+    value = v.get(field)
+    if extra:
+        problems.append(f'until of kind {kind} has only the field "{field}", not {", ".join(extra)}')
+    if not (isinstance(value, str) and value.strip()):
+        problems.append(f'until of kind {kind} needs "{field}"'
+                        f'{" (a day written YYYY-MM-DD)" if kind == "date" else ""}, e.g. {json.dumps(UNTIL_EXAMPLES[kind])}')
+        return None
+    value = value.strip()
+    if kind == "date" and not _is_date(value):
+        problems.append('until.date must be a day written YYYY-MM-DD, e.g. "date": "2026-12-24"')
+    elif kind == "branch_merged" and not _is_branch(value):
+        problems.append('until.branch must be a branch name (letters, digits, . _ - /), e.g. "branch": "feature/redesign"')
+    elif kind in ("path_exists", "path_missing") and not _is_inside(value):
+        problems.append(f'until.path must be a path inside the project, relative to its top folder, '
+                        f'e.g. "path": "docs/migration-done.md" (not {value!r})')
+    return {"kind": kind, field: value}
+
+
+def _is_date(text):
+    try:
+        datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+
+def _is_branch(text):
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", text)) and ".." not in text and not text.endswith(("/", ".lock"))
+
+
+def _is_inside(text):
+    parts = text.replace("\\", "/").split("/")
+    return not (text.startswith(("/", "~")) or re.match(r"[A-Za-z]:", text) or ".." in parts)
 
 
 def _fill_source(source, turn, time):

@@ -11,7 +11,8 @@ DIGEST_CHARS = 1500     # likewise
 STANDING_INSTRUCTION = (
     "[nsit] When the person states a decision, convention, correction or temporary rule meant to outlast this "
     "task, or you find the working way after a failed command, record it as a lesson in the same turn with "
-    "`nsit add` (exact form: the record-lesson skill). One-off requests for the current task are not lessons."
+    "`nsit add` (exact form: the record-lesson skill). One-off requests for the current task are not lessons. "
+    "When a lesson's \"Ends when\" condition has come true, end it: `nsit end <id> --because \"<what happened>\"`."
 )
 
 
@@ -22,12 +23,22 @@ def body(fm):
              "## Where it came from", "", _source(fm.get("source") or {}) + _evidence(fm.get("evidence")), "",
              "## Where it applies", "", _scope(fm), "",
              "## Ends when", "", _until(fm.get("until")), ""]
+    if fm.get("ended"):
+        parts += ["## Ended", "", _ended(fm["ended"]), ""]
     return "\n".join(parts)
 
 
 def one_line(fm):
+    """The lesson on one line. One that only Claude can end shows its condition, kept whole."""
     line = f"- [{fm.get('id')}] {fm.get('rule')} Why: {fm.get('why')}"
-    return line if len(line) <= LINE_MAX else line[: LINE_MAX - 1].rstrip() + "…"
+    until = fm.get("until") or {}
+    tail = f" Ends when: {_clip(until.get('text'), 60)}" if until.get("kind") == "text" and until.get("text") else ""
+    room = LINE_MAX - len(tail)
+    return (line if len(line) <= room else line[: room - 1].rstrip() + "…") + tail
+
+
+def _clip(text, n):
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
 INJECT_MAX = 5  # lessons in one injection
@@ -119,8 +130,29 @@ def _until(until):
         return "No end condition: it applies until it is ended or replaced."
     if until.get("kind") == "text":
         return f"{until.get('text')} (the plugin can't check this itself; Claude ends the lesson when it holds)"
-    detail = {k: v for k, v in until.items() if k != "kind"}
-    return f"{until.get('kind')}: " + ", ".join(f"{k} {v}" for k, v in detail.items())
+    kind = until.get("kind")
+    what = {"branch_merged": f"the branch `{until.get('branch')}` is merged",
+            "date": f"the day {until.get('date')} has come",
+            "path_exists": f"`{until.get('path')}` exists",
+            "path_missing": f"`{until.get('path')}` is gone"}.get(kind, f"{kind}")
+    return f"{what} (the plugin checks this itself at session start and after git merge, pull or checkout)"
+
+
+def _ended(ended):
+    who = "the plugin, its end condition was met" if ended.get("by") == "condition" else "Claude, with `nsit end`"
+    return f"At {ended.get('time')}, by {who}: {ended.get('reason')}"
+
+
+ENDED_MAX = 5  # ended lessons named in one report
+
+
+def ended_report(ended):
+    """Lessons whose end condition was met since they were last checked: they are archived and no longer apply."""
+    lines = [f"- [{fm.get('id')}] {_clip(fm.get('rule') or '', 80)} ({_clip(reason, 90)})" for fm, reason in ended[:ENDED_MAX]]
+    if len(ended) > ENDED_MAX:
+        lines.append(f"- …and {len(ended) - ENDED_MAX} more.")
+    return "\n".join(["[nsit] These lessons ended because their end condition was met. They are archived and no "
+                      "longer apply, so you can stop following them:", *lines])
 
 
 # --- catching remarks (ticket #4) ----------------------------------------------------------------------

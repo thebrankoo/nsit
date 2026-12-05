@@ -2,7 +2,7 @@
 so Claude can fix the call in the same turn."""
 import json
 
-from . import drafts, failures
+from . import drafts, ending, failures
 from . import lesson as lessonfmt
 from . import redact
 from .store import Store, now, root_for_cli
@@ -15,11 +15,13 @@ USAGE = """usage: nsit <command>
   nsit skip --reason "..."
                         the person's last message was not a lesson (a one-off request): say so, silently
   nsit discard <id>     drop a draft (D-0001) that is not worth keeping
+  nsit end <id> --because "..."
+                        end a lesson (L-0001) whose end condition has come true: it is archived with the reason
   nsit list             show the active lessons and the drafts
   nsit help             show this help
 
 scope is {"paths": [globs]}, {"commands": [regexes]}, {"tasks": [keywords]} (any mix),
-or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition), "from_draft" (the id of the draft this lesson completes), "from_failure" (the id of the failed command it was learned from: source {"by": "failure"} needs it, and scope.commands).
+or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition: {"kind": "branch_merged", "branch": "..."}, {"kind": "date", "date": "YYYY-MM-DD"}, {"kind": "path_exists", "path": "..."}, {"kind": "path_missing", "path": "..."} or plain text for one only you can judge, which you end with nsit end), "from_draft" (the id of the draft this lesson completes), "from_failure" (the id of the failed command it was learned from: source {"by": "failure"} needs it, and scope.commands).
 """
 
 
@@ -35,6 +37,8 @@ def main(argv, stdin, stdout, stderr):
         return list_(store, stdout)
     if cmd == "skip":
         return skip(store, args, stderr)
+    if cmd == "end":
+        return end(store, args, stdout, stderr)
     if cmd == "discard":
         return discard(store, args, stdout, stderr)
     stderr.write(f"nsit: unknown command {cmd!r}.\n\n{USAGE}")
@@ -74,6 +78,7 @@ def add(store, args, stdin, stdout, stderr):
                          f"\"from_draft\", or use an id from the drafts list (`nsit list`).\n")
             return 2
         fm = lessonfmt.from_input(data, store.read_turn(), store.next_id(), now(), failure)
+        ending.on_add(store, fm)
         path, fm = store.write_lesson(fm)
     except redact.SecretRefused as e:
         return _refuse(stderr, e)
@@ -96,14 +101,19 @@ def add(store, args, stdin, stdout, stderr):
     return 0
 
 
+def _option(args, flag):
+    """The value of `--flag "value"` or `--flag=value` when `args` is exactly that, else None."""
+    if len(args) == 2 and args[0] == flag:
+        return args[1]
+    if len(args) == 1 and args[0].startswith(flag + "="):
+        return args[0][len(flag) + 1:]
+    return None
+
+
 def skip(store, args, stderr):
     """The person's last message held no lesson. Silent on success: Claude's final message to the person
     must not turn into a remark about the plugin."""
-    reason = None
-    if len(args) == 2 and args[0] == "--reason":
-        reason = args[1]
-    elif len(args) == 1 and args[0].startswith("--reason="):
-        reason = args[0][len("--reason="):]
+    reason = _option(args, "--reason")
     if not (reason or "").strip():
         stderr.write('nsit skip: say why, in a few words: nsit skip --reason "a one-off request for this task"\n')
         return 2
@@ -113,6 +123,26 @@ def skip(store, args, stderr):
     except redact.SecretRefused:
         store.append_log({"action": "skip", "session": turn.get("session_id"), "reason": "(withheld)"})
     _settle_turn(store, "skip")
+    return 0
+
+
+def end(store, args, stdout, stderr):
+    """Claude ends a lesson whose condition has come true (the one kind the plugin cannot check: `text`)."""
+    usage = 'nsit end: give one lesson id and why it ended, e.g. nsit end L-0001 --because "the redesign shipped"\n'
+    reason = _option(args[1:], "--because") if args else None
+    if not (reason or "").strip():
+        stderr.write(usage)
+        return 2
+    found = store.active_lesson(args[0])
+    if found is None:
+        stderr.write(f"nsit end: there is no active lesson {args[0]!r}. `nsit list` shows the active lessons.\n")
+        return 2
+    path, fm = found
+    try:
+        store.end_lesson(path, fm, reason, "claude")
+    except redact.SecretRefused as e:
+        return _refuse(stderr, e, "nsit end")
+    stdout.write(f"Ended {fm['id']}: {fm['rule']} It is archived and will not be shown again.\n")
     return 0
 
 
@@ -138,9 +168,9 @@ def discard(store, args, stdout, stderr):
     return 0
 
 
-def _refuse(stderr, e):
+def _refuse(stderr, e, who="nsit add"):
     """Say which field still looks like a secret, never what it held."""
-    stderr.write(f"nsit add: nothing was recorded. {e.field!r} still looks like a secret ({', '.join(e.kinds)}). "
+    stderr.write(f"{who}: nothing was recorded. {e.field!r} still looks like a secret ({', '.join(e.kinds)}). "
                  "Refer to it instead of copying it (\"the API key in .env\"), then run it again.\n")
     return 2
 

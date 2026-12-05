@@ -54,7 +54,7 @@ A lesson with no path or task scope, shown at the start of every session. A less
 _Avoid_: global rule
 
 **End condition**:
-The condition under which a lesson stops applying.
+The condition under which a lesson stops applying: a branch merged, a date, a path that appears or goes away (checked by the plugin), or a text only Claude can judge (`nsit end`).
 _Avoid_: expiry, TTL
 
 **Stale**:
@@ -64,8 +64,11 @@ _Avoid_: outdated, expired
 **Superseded**:
 Said of a lesson replaced by a newer lesson that contradicts it.
 
+**Ended**:
+Said of a lesson whose end condition was met, or that Claude ended with `nsit end`. It moves to the archive with the reason it ended.
+
 **Archive**:
-Where ended and superseded lessons are kept: still readable as history, never shown to Claude again.
+Where ended and superseded lessons are kept (`.claude/nsit/lessons/archive/`): still readable as history, never shown to Claude again.
 
 ## Enforcement
 
