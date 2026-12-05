@@ -108,6 +108,17 @@ class RenamedAnchors(StaleTest):
         Session(self.project).start()
         self.assertIn('"src/lib/time.ts"', self.keeps())
 
+    def test_a_root_anchored_file_that_moved_is_repaired_and_keeps_its_anchor(self):
+        self.write("fees.js", "module.exports = 1;\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "fees")
+        self.record(lesson(rule="Keep money as integer cents.", scope={"paths": ["/fees.js", "./src/utils/date.ts"]}))
+        (self.project.root / "lib").mkdir()
+        self.sh("git", "mv", "fees.js", "lib/fees.js")
+        Session(self.project).start()
+        self.assertIn('"/lib/fees.js"', self.keeps())
+        self.assertIn('"./src/utils/date.ts"', self.keeps())  # a glob that did not move is kept as written
+
     def test_a_command_that_moves_nothing_does_not_look(self):
         s = self.record(PRICING)
         self.sh("git", "mv", "src/pages/pricing", "src/pages/billing")
@@ -196,6 +207,18 @@ class DeletedAnchors(StaleTest):
         self.assertEqual(self.project.lesson_files(), [])
         (archived,) = (self.project.store / "lessons" / "archive").glob("*.md")
         self.assertIn("legacy folder is gone", archived.read_text())
+
+    def test_a_bare_name_matches_in_any_folder_so_it_never_goes_stale_but_a_root_anchored_one_does(self):
+        self.write("fees.js", "module.exports = 1;\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "fees")
+        self.record(lesson(rule="Keep money as integer cents.", scope={"paths": ["fees.js"]}))
+        self.record(lesson(rule="Round totals down.", why="the auditors said so",
+                           source={"by": "user", "words": "round totals down"}, scope={"paths": ["/fees.js"]}))
+        self.sh("git", "rm", "-q", "fees.js")
+        Session(self.project).start()
+        self.assertIn('status: "active"', self.keeps("L-0001"))
+        self.assertIn('status: "stale"', self.keeps("L-0002"))
 
     def test_a_path_git_never_saw_is_not_called_stale(self):
         """A lesson may name files that are still to be created."""

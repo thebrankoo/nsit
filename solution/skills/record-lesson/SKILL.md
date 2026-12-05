@@ -45,7 +45,7 @@ Fields:
 - `why` (required): one sentence on the reason, so edge cases can be judged.
 - `source` (required): `{"by": "user", "words": "<their exact words>"}`, quoting the part of their message that states the lesson. Use `"by": "failure"` for a lesson learned from a failed command. Session and time are filled in by the plugin.
 - `scope` (required): where it applies. Prefer the narrowest scope that is true:
-  - `"paths"`: globs, e.g. `["src/billing/**"]`;
+  - `"paths"`: globs, e.g. `["src/billing/**"]`; a name with no slash (`package.json`, `migrations`) matches in any folder, and `/package.json` is only the root one;
   - `"commands"`: regexes matched against Bash commands, e.g. `["^npm "]`;
   - `"tasks"`: 2 to 5 lowercase keywords for when the person's message is about it, e.g. `["checkout", "cart"]`;
   - `{"always": true}` only for a rule that truly applies everywhere in the project. Always-on lessons are shown at every session start and to every subagent when it starts, so keep them few.

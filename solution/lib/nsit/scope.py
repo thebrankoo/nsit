@@ -2,7 +2,8 @@
 
 Path scopes are globs relative to the project folder (`src/billing/**`, `src/*/fees.js`, `*.sql`):
   - `*` and `?` stay inside one folder, `**` crosses folders, `{a,b}` and `[abc]` work;
-  - a pattern with no slash matches the file name in any folder;
+  - a name with no slash (`package.json`, `migrations`, `*.sql`) matches in any folder, and `/package.json` (or
+    `./package.json`) is only the root one; a slash in the middle (`src/billing`) ties a pattern to the root too;
   - a plain folder name (`src/billing`, `src/billing/`) covers everything inside it.
 Task scopes are keywords, matched as whole words in the message, in any case.
 Command scopes are regexes, searched in a Bash command or in any one part of it (`cd app && npm test` has
@@ -30,16 +31,33 @@ def clean(pattern):
     return pattern.lstrip("/")
 
 
+def is_rooted(pattern):
+    """True if a path pattern is written with a leading / or ./, which ties it to the project root."""
+    return pattern.strip().replace("\\", "/").startswith(("/", "./"))
+
+
+def any_folder(pattern):
+    """True if a path pattern matches by name in any folder: no root anchor and no slash but a final one."""
+    return not is_rooted(pattern) and "/" not in clean(pattern).rstrip("/")
+
+
+def scope_key(pattern):
+    """A path pattern as one string that says what it matches: `/src/x` and `src/x` match the same paths,
+    `/package.json` and `package.json` do not."""
+    return clean(pattern) if any_folder(pattern) else "/" + clean(pattern)
+
+
 @lru_cache(maxsize=256)
-def _compile(pattern):
+def _compile(raw):
     """The regex for a path glob, or None if the glob is unusable."""
-    pattern = clean(pattern)
+    pattern = clean(raw)
     if not pattern or len(pattern) > MAX_GLOB or pattern.count("**") > MAX_DOUBLE_STAR:
         return None
+    anywhere = r"(?:.*/)?" if any_folder(raw) else ""
     if pattern.endswith("/"):
         pattern += "**"
     if not is_glob(pattern):
-        return re.compile(re.escape(pattern.rstrip("/")) + r"(?:/.*)?\Z", re.S)
+        return re.compile(anywhere + re.escape(pattern.rstrip("/")) + r"(?:/.*)?\Z", re.S)
     out, i, n, braces = [], 0, len(pattern), 0
     while i < n:
         c = pattern[i]
@@ -85,10 +103,8 @@ def _compile(pattern):
             i += 1
     if braces:
         return None
-    if "/" not in pattern:
-        out.insert(0, r"(?:.*/)?")
     try:
-        return re.compile("".join(out) + r"\Z", re.S)
+        return re.compile(anywhere + "".join(out) + r"\Z", re.S)
     except re.error:
         return None
 

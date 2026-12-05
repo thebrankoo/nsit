@@ -37,8 +37,8 @@ def _named(lists):
 
 def same_scope(a, b):
     la, lb = _lists(a), _lists(b)
-    return all(sorted({scope_.clean(x) if k == "paths" else x.strip() for x in la[k]}) ==
-               sorted({scope_.clean(x) if k == "paths" else x.strip() for x in lb[k]}) for k in SCOPE_KEYS)
+    return all(sorted({scope_.scope_key(x) if k == "paths" else x.strip() for x in la[k]}) ==
+               sorted({scope_.scope_key(x) if k == "paths" else x.strip() for x in lb[k]}) for k in SCOPE_KEYS)
 
 
 def overlapping_scopes(a, b):
@@ -53,7 +53,8 @@ def overlapping_scopes(a, b):
 
 
 def _area(pattern):
-    """The folder a path glob starts in; a pattern with no slash matches in any folder, so it starts at the root."""
+    """The folder a path glob starts in; a pattern with no slash (also a root-anchored `/package.json`, which
+    over-reports on the safe side) is taken to start at the root, so it meets every other path scope."""
     pattern = scope_.clean(pattern)
     return scope_.literal_dir(pattern) if "/" in pattern.rstrip("/") else ""
 
