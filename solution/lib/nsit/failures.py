@@ -1,0 +1,179 @@
+"""Failures: Bash commands that failed, kept so the next session doesn't fail the same way (ticket #13).
+
+`.claude/nsit/failures.json` holds the most recent failures, each with its command and first error line,
+redacted like everything else the plugin keeps. It is gitignored: raw observations of one person's sessions,
+not something a teammate should be told to follow. A failure becomes a lesson only when Claude records one
+with `nsit add` and `"from_failure": "F-0001"`; the lesson then keeps the command and error line as evidence.
+
+A failure is worth proposing as a lesson in three cases, and only these:
+  - a similar command succeeded after it in the same session (the way that works was found);
+  - the same failure happened in an earlier session (it comes back, fix or not);
+  - the person corrected how a command is run (ticket #13 asks for it; that case is decided in hooks.py).
+"""
+import json
+import re
+
+from . import redact
+from .store import _locked, _write_atomic, now
+
+FILE = "failures.json"
+LOCK = "failures.lock"
+MAX_KEPT = 50          # failures kept; the oldest go first
+RECENT = 5             # a success is compared with this many of the session's latest unresolved failures
+ERROR_MAX = 300
+COMMAND_MAX = 400
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_STATUS = re.compile(r"^exit code:? \d+$", re.I)
+_ERRORISH = re.compile(r"error|err!|fail|fatal|not found|no such|cannot|can't|denied|missing|invalid|unknown|"
+                       r"unable|refused|timed out|traceback|exception|panic", re.I)
+_WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./:@-]*")
+_ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_WRAPPERS = {"sudo", "env", "time", "nice", "command", "exec"}
+_FILLER = {"run", "exec", "x", "dlx", "the", "and"}  # words that say nothing about what a command does
+
+
+def first_error_line(error):
+    """The line of an error that says what went wrong: the first one that reads like an error, else the first
+    one. A bare `Exit code N` status line is skipped. Empty if there is no text."""
+    text = error if isinstance(error, str) else json.dumps(error) if error else ""
+    lines = [l.strip() for l in _ANSI.sub("", text).splitlines() if l.strip()]
+    lines = [l for l in lines if not _STATUS.match(l)] or lines
+    if not lines:
+        return ""
+    line = next((l for l in lines if _ERRORISH.search(l)), lines[0])
+    return line if len(line) <= ERROR_MAX else line[: ERROR_MAX - 1].rstrip() + "…"
+
+
+def _squash(text):
+    return " ".join(text.split())
+
+
+def _fingerprint(command, error):
+    """The same failure comes back with the same command and error line, whatever numbers moved in between.
+    (Not called a signature: the redactor takes a field of that name for a secret.)"""
+    return _squash(command).lower() + "\n" + re.sub(r"\d+", "N", _squash(error).lower())
+
+
+def _words(command):
+    """The words of a command that say what it does: no flags, no env assignments, not the program itself."""
+    tokens = _WORD.findall(command)
+    while tokens and (_ASSIGN.match(tokens[0]) or tokens[0] in _WRAPPERS):
+        tokens.pop(0)
+    return {t.lower() for t in tokens[1:] if not t.startswith("-") and t.lower() not in _FILLER}
+
+
+def similar(failed, worked):
+    """True if `worked` reads like another way of doing what `failed` tried: a different command that shares
+    a word with it (`test` in `npm test` and `vitest` in `pnpm vitest run`)."""
+    if _squash(failed) == _squash(worked):
+        return False
+    return any(a == b or (min(len(a), len(b)) >= 4 and (a in b or b in a))
+               for a in _words(failed) for b in _words(worked))
+
+
+def scope_hint(command):
+    """A command regex a lesson about `command` could use: the program and its first word, as one pattern."""
+    tokens = [t for t in command.split() if not _ASSIGN.match(t)]
+    head = [tokens[0]] if tokens else []
+    head += [t for t in tokens[1:2] if not t.startswith("-")]
+    return "^" + " ".join(re.escape(t) for t in head) + "( |$)" if head else ""
+
+
+def _load(store):
+    try:
+        data = json.loads((store.dir / FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [e for e in data if isinstance(e, dict) and e.get("id")] if isinstance(data, list) else []
+
+
+def _save(store, entries):
+    text = json.dumps(entries[-MAX_KEPT:], ensure_ascii=False, indent=1)
+    redact.guard(text, FILE)
+    _write_atomic(store.dir / FILE, text)
+
+
+def _mutate(store, change):
+    """Run `change(entries)` on the kept failures under a lock and save them. Returns what `change` returns;
+    None (and nothing saved) if what would be saved can't be made safe."""
+    store.ensure()
+    with _locked(store.dir / LOCK):
+        entries = _load(store)
+        out = change(entries)
+        try:
+            _save(store, entries)
+        except redact.SecretRefused:
+            return None
+        return out
+
+
+def _next_id(entries):
+    top = 0
+    for e in entries:
+        m = re.match(r"F-(\d+)", str(e.get("id")))
+        top = max(top, int(m.group(1))) if m else top
+    return f"F-{top + 1:04d}"
+
+
+def record(store, session, command, error):
+    """Keep a failed command. Returns (entry, came_before): `came_before` is True when an earlier session had
+    the same failure. A repeat inside the session counts on the same entry. None if nothing safe can be kept."""
+    command = _squash(command)[:COMMAND_MAX]
+    try:
+        fresh = redact.clean({"command": command, "error": _squash(first_error_line(error))},
+                             free={"command", "error"})
+    except redact.SecretRefused:
+        return None, False
+    sig = _fingerprint(fresh["command"], fresh["error"])
+
+    def change(entries):
+        same = [e for e in entries if e.get("fingerprint") == sig]
+        mine = next((e for e in same if e.get("session") == session), None)
+        if mine is not None:
+            mine["count"] = int(mine.get("count") or 1) + 1
+            return mine, False
+        entry = {"id": _next_id(entries), "session": session, "time": now(), "command": fresh["command"],
+                 "error": fresh["error"], "fingerprint": sig, "count": 1, "worked": None, "lesson": None}
+        entries.append(entry)
+        return entry, bool(same)
+
+    out = _mutate(store, change)
+    return out if out is not None else (None, False)
+
+
+def get(store, failure_id):
+    return next((e for e in _load(store) if e.get("id") == failure_id), None)
+
+
+def latest(store, session):
+    """The newest failure of the session, or None."""
+    return next((e for e in reversed(_load(store)) if e.get("session") == session), None)
+
+
+def fixed_by(store, session, command):
+    """If `command` worked where a failure of this session had not, mark that failure as fixed and return it.
+    Looks at the session's latest few unresolved failures only; None if no failure is similar."""
+    if not session or not isinstance(command, str):
+        return None
+    try:
+        safe = redact.redact(_squash(command))[:COMMAND_MAX]
+    except Exception:
+        return None
+
+    def change(entries):
+        mine = [e for e in entries if e.get("session") == session and not e.get("worked")][-RECENT:]
+        hit = next((e for e in reversed(mine) if similar(e["command"], command)), None)
+        if hit is not None:
+            hit["worked"] = safe
+        return hit
+
+    return _mutate(store, change) if any(e.get("session") == session and not e.get("worked") for e in _load(store)) else None
+
+
+def mark_lesson(store, failure_id, lesson_id):
+    def change(entries):
+        for e in entries:
+            if e.get("id") == failure_id:
+                e["lesson"] = lesson_id
+    _mutate(store, change)

@@ -17,7 +17,7 @@ def body(fm):
     parts = [f"# {fm.get('id')}: {fm.get('rule')}", "",
              "## Rule", "", fm.get("rule") or "", "",
              "## Why", "", fm.get("why") or "", "",
-             "## Where it came from", "", _source(fm.get("source") or {}), "",
+             "## Where it came from", "", _source(fm.get("source") or {}) + _evidence(fm.get("evidence")), "",
              "## Where it applies", "", _scope(scope), "",
              "## Ends when", "", _until(fm.get("until")), ""]
     return "\n".join(parts)
@@ -41,12 +41,14 @@ def injection(kind, lessons):
     return "\n".join([_HEADS[kind], *(one_line(fm) for fm in lessons)])
 
 
-def refusal(lessons):
-    """The reason a first in-scope edit is refused: the lessons, one line each, and that the retry is allowed."""
-    return "\n".join([
-        "[nsit gate] Lessons for the files you are about to change. Apply them, then make the change again: "
-        "the retry will be allowed.",
-        *(one_line(fm) for fm in lessons)])
+def refusal(lessons, command=False):
+    """The reason a first in-scope edit (or command) is refused: the lessons, one line each, and that the
+    retry is allowed."""
+    head = ("[nsit gate] Lessons for the command you are about to run. Apply them, then run it again: "
+            "the retry will be allowed." if command else
+            "[nsit gate] Lessons for the files you are about to change. Apply them, then make the change again: "
+            "the retry will be allowed.")
+    return "\n".join([head, *(one_line(fm) for fm in lessons)])
 
 
 def always_on_warning(count):
@@ -87,6 +89,16 @@ def _source(src):
     words = src.get("words") or ""
     quote = f': "{words}"' if words else ""
     return f"Said by {who} at {when}{session}{quote}"
+
+
+def _evidence(evidence):
+    """What a failed command left behind, as the closing lines of the source paragraph."""
+    if not evidence:
+        return ""
+    lines = [f"Failed: `{evidence.get('command')}`" + (f" with: {evidence['error']}" if evidence.get("error") else "")]
+    if evidence.get("worked"):
+        lines.append(f"Worked: `{evidence['worked']}`")
+    return "\n\n" + "\n".join(lines)
 
 
 def _scope(scope):
@@ -151,3 +163,40 @@ def compact_instructions(draft):
         f"Afterwards, record it with `nsit add` (with \"from_draft\": \"{draft.get('id')}\") if it is durable, "
         f"or drop it with `nsit discard {draft.get('id')}`."
     )
+
+
+# --- learning from failed commands (ticket #13) --------------------------------------------------------------
+
+def failure_lessons(lessons):
+    """Next to a failing command's error: the lessons that cover the command."""
+    return "\n".join(["[nsit] This command is covered by lessons. Follow them:", *(one_line(fm) for fm in lessons)])
+
+
+def _evidence_line(entry):
+    error = f" with: {entry['error']}" if entry.get("error") else ""
+    return f"`{entry['command']}` failed{error}"
+
+
+def _how_to_record(entry, hint):
+    return (f"record it with `nsit add` (the record-lesson skill), source {{\"by\": \"failure\"}}, "
+            f"\"from_failure\": \"{entry['id']}\" and a scope.commands regex for the failing command "
+            f"(for example {hint}). The failing command and its error line are kept as the lesson's evidence.")
+
+
+def fixed_proposal(entry, hint):
+    """A command failed and a similar one worked: ask for a lesson, with the evidence."""
+    return (f"[nsit] {_evidence_line(entry)}, then `{entry['worked']}` worked. If that is how this project does "
+            f"it, " + _how_to_record(entry, hint) + " If it was a one-off, carry on and say nothing.")
+
+
+def again_proposal(entry, hint):
+    """The same failure as in an earlier session: ask for a lesson even though no fix is known yet."""
+    return (f"[nsit] The same failure as in an earlier session: {_evidence_line(entry)}. If you find what works, "
+            + _how_to_record(entry, hint) + " If it was a one-off, carry on and say nothing.")
+
+
+def correction_note(entry, hint):
+    """The person corrected something after a command failed: the failure can be the lesson's evidence."""
+    return (f"[nsit] Earlier in this session {_evidence_line(entry)} ({entry['id']}). If the person is correcting "
+            f"how that command is run, add \"from_failure\": \"{entry['id']}\" to the lesson you record, with a "
+            f"scope.commands regex for it (for example {hint}), so the failure stays as its evidence.")

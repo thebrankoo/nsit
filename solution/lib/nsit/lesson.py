@@ -6,9 +6,9 @@ import re
 from . import render
 
 KEYS = ["id", "status", "mode", "rule", "why", "source", "scope", "until", "anchors", "violations",
-        "supersedes", "target", "polarity"]
-OPTIONAL = {"target", "polarity"}  # written only when set
-FREE_TEXT = {"rule", "why", "source.words", "until.text"}  # redacted; every other field is only checked
+        "supersedes", "target", "polarity", "evidence"]
+OPTIONAL = {"target", "polarity", "evidence"}  # written only when set
+FREE_TEXT = {"rule", "why", "source.words", "until.text", "evidence.command", "evidence.error", "evidence.worked"}  # redacted; every other field is only checked
 INPUT_FREE_TEXT = FREE_TEXT | {"source", "until"}  # `source` and `until` may also be given as plain text
 
 INPUT_KEYS = {"rule", "why", "source", "scope", "until", "anchors", "target", "polarity"}
@@ -57,9 +57,17 @@ def mode_rank(fm):
     return MODE_ORDER.get(fm.get("mode"), MODE_ORDER["remind"])
 
 
+def is_failure(fm):
+    return (fm.get("source") or {}).get("by") == "failure"
+
+
 def is_always_on(fm):
+    """No path or task scope. A lesson learned from a failed command and scoped to commands is not: it comes
+    up where that command fails (or is refused), not at every session start."""
     scope = fm.get("scope") or {}
-    return not scope.get("paths") and not scope.get("tasks")
+    if scope.get("paths") or scope.get("tasks"):
+        return False
+    return not (is_failure(fm) and scope.get("commands"))
 
 
 class Invalid(Exception):
@@ -68,8 +76,9 @@ class Invalid(Exception):
         self.problems = problems
 
 
-def from_input(data, turn, lesson_id, time):
-    """Build a new lesson's frontmatter from what Claude sent to `nsit add`.
+def from_input(data, turn, lesson_id, time, failure=None):
+    """Build a new lesson's frontmatter from what Claude sent to `nsit add`. `failure` is the kept failure the
+    lesson was learned from (`from_failure`), whose command and error line become its evidence.
     Raises Invalid with every problem found, each saying how to fix it."""
     if not isinstance(data, dict):
         raise Invalid([f"the lesson must be one JSON object, like {EXAMPLE}"])
@@ -91,6 +100,7 @@ def from_input(data, turn, lesson_id, time):
     anchors = data.get("anchors") or []
     if not (isinstance(anchors, list) and all(isinstance(a, str) for a in anchors)):
         problems.append('anchors must be a list of paths, e.g. "anchors": ["src/billing/fees.js"]')
+    evidence = _evidence(failure, source, scope, problems)
     if problems:
         raise Invalid(problems)
 
@@ -108,7 +118,26 @@ def from_input(data, turn, lesson_id, time):
         "supersedes": None,
         "target": data.get("target"),
         "polarity": data.get("polarity"),
+        "evidence": evidence,
     }
+
+
+def _evidence(failure, source, scope, problems):
+    """What a lesson learned from a failed command keeps: the command, its error line and what worked. A
+    failure lesson must name its failure, and be scoped to the command."""
+    if failure is None:
+        if source and source["by"] == "failure":
+            problems.append('a lesson learned from a failed command needs "from_failure": "F-0001", the id the '
+                            'plugin gave when it offered the failure, so the failing command and its error stay '
+                            'as evidence')
+        return None
+    if scope is not None and not scope.get("commands"):
+        from . import failures
+        hint = failures.scope_hint(failure.get("command") or "")
+        problems.append('a lesson from a failed command is scoped to the command: add scope.commands, a list of '
+                        'regexes the command matches, e.g. "scope": {"commands": [' + json.dumps(hint) + ']}')
+    return {"command": failure.get("command"), "error": failure.get("error"), "worked": failure.get("worked"),
+            "failure": failure.get("id"), "session": failure.get("session"), "time": failure.get("time")}
 
 
 def _text(v):

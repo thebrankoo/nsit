@@ -204,9 +204,9 @@ class Digest(PluginTest):
 
 
 class PluginLayout(unittest.TestCase):
-    def test_post_tool_use_listens_to_reads_and_searches_only(self):
+    def test_post_tool_use_listens_to_reads_searches_and_commands_only(self):
         hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
-        self.assertEqual(hooks["PostToolUse"][0]["matcher"], "Read|Grep|Glob")
+        self.assertEqual(hooks["PostToolUse"][0]["matcher"], "Read|Grep|Glob|Bash")
 
     def test_every_hook_runs_the_dispatcher(self):
         hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]

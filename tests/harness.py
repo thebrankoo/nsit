@@ -182,6 +182,20 @@ class Session:
             payload.update(agent_id=agent_id, agent_type="general-purpose")
         return self.p.hook(payload)
 
+    def bash_ok(self, command, agent_id=None):
+        """A Bash call that succeeded: PostToolUse."""
+        return self.post_tool("Bash", {"command": command, "description": "run"}, agent_id)
+
+    def bash_failed(self, command, error="Exit code 1\nboom", interrupt=False, agent_id=None):
+        """A Bash call that failed: PostToolUseFailure (a call refused by permissions fires nothing)."""
+        payload = {**self._base("PostToolUseFailure"), "permission_mode": "default", "prompt_id": self.prompt_id,
+                   "tool_name": "Bash", "tool_input": {"command": command, "description": "run"},
+                   "tool_use_id": "toolu_" + uuid.uuid4().hex[:20], "error": error, "is_interrupt": interrupt,
+                   "duration_ms": 5}
+        if agent_id:
+            payload.update(agent_id=agent_id, agent_type="general-purpose")
+        return self.p.hook(payload)
+
     def read(self, rel, agent_id=None):
         return self.post_tool("Read", {"file_path": str(self.p.root / rel)}, agent_id)
 

@@ -5,6 +5,8 @@ Path scopes are globs relative to the project folder (`src/billing/**`, `src/*/f
   - a pattern with no slash matches the file name in any folder;
   - a plain folder name (`src/billing`, `src/billing/`) covers everything inside it.
 Task scopes are keywords, matched as whole words in the message, in any case.
+Command scopes are regexes, searched in a Bash command or in any one part of it (`cd app && npm test` has
+two parts, so `^npm test` covers it).
 """
 import os
 import re
@@ -163,6 +165,34 @@ def _relative(path, cwd, root):
     if rel == ".." or rel.startswith(".." + os.sep):
         return None
     return rel.replace(os.sep, "/")
+
+
+MAX_COMMAND = 2000   # a longer command is cut, so a pattern never runs over a pasted script
+_PARTS = re.compile(r"\s*(?:&&|\|\||[;|\n])\s*")
+
+
+@lru_cache(maxsize=256)
+def _compile_command(pattern):
+    if not pattern.strip() or len(pattern) > MAX_GLOB:
+        return None
+    try:
+        return re.compile(pattern)
+    except re.error:
+        return None
+
+
+def command_matches(patterns, command):
+    """True if one of a lesson's command regexes is found in the Bash `command`, or in one of its parts
+    (split at `&&`, `||`, `;`, `|` and new lines). A pattern that is not a valid regex covers nothing."""
+    if not isinstance(command, str):
+        return False
+    command = command.strip()[:MAX_COMMAND]
+    parts = [command, *(p for p in _PARTS.split(command) if p and p != command)]
+    for pattern in patterns:
+        rx = _compile_command(pattern) if isinstance(pattern, str) else None
+        if rx is not None and any(rx.search(part) for part in parts):
+            return True
+    return False
 
 
 def task_matches(keywords, prompt):
