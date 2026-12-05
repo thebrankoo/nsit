@@ -2,7 +2,7 @@
 # Live scenario for issue #13: learning from failed commands, with real Claude.
 # Headless `claude -p` on scratch projects OUTSIDE the nsit folder, isolated like ./try-plugin.
 #   f1: `npm test` fails (the project has no test script), Claude finds a way that works: prompted to record a failure lesson.
-#   f2: a NEW session in the same project runs `npm test` again: the lesson is shown next to the error.
+#   f2: a NEW session in the same project runs `npm test` again: the lesson is shown next to the error (if Claude scoped it to that command).
 #   f3: a second project, no fix wanted: the same failure in two sessions prompts the second time anyway.
 #   ./run.sh <out-dir>
 set -euo pipefail

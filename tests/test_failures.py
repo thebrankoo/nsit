@@ -142,6 +142,13 @@ class RecordingIt(FailureTest):
         self.assertEqual(json.loads(fm["source"])["by"], "failure")
         self.assertIn("npm error Missing script", text.split("---", 2)[2])  # the body shows it too
 
+    def test_the_lesson_file_says_it_applies_where_the_command_runs_not_everywhere(self):
+        self.fail_then_fix()
+        self.s.add(failure_lesson())
+        body = self.project.lesson_files()[0].read_text()
+        self.assertNotIn("always-on", body)
+        self.assertIn("Commands: `^npm test( |$)`", body)
+
     def test_a_failure_lesson_without_a_command_scope_is_refused_with_the_fix(self):
         self.fail_then_fix()
         r = self.s.add(failure_lesson(scope={"paths": ["package.json"]}))

@@ -16,12 +16,11 @@ STANDING_INSTRUCTION = (
 
 
 def body(fm):
-    scope = fm.get("scope") or {}
     parts = [f"# {fm.get('id')}: {fm.get('rule')}", "",
              "## Rule", "", fm.get("rule") or "", "",
              "## Why", "", fm.get("why") or "", "",
              "## Where it came from", "", _source(fm.get("source") or {}) + _evidence(fm.get("evidence")), "",
-             "## Where it applies", "", _scope(scope), "",
+             "## Where it applies", "", _scope(fm), "",
              "## Ends when", "", _until(fm.get("until")), ""]
     return "\n".join(parts)
 
@@ -104,12 +103,13 @@ def _evidence(evidence):
     return "\n\n" + "\n".join(lines)
 
 
-def _scope(scope):
+def _scope(fm):
+    scope = fm.get("scope") or {}
     parts = []
     for key, label in (("paths", "Paths"), ("commands", "Commands"), ("tasks", "Tasks")):
         if scope.get(key):
             parts.append(f"{label}: " + ", ".join(f"`{x}`" for x in scope[key]))
-    if lessonfmt.is_always_on({"scope": scope}):
+    if lessonfmt.is_always_on(fm):
         parts.insert(0, "Everywhere in this project (always-on, shown at every session start).")
     return "\n".join(parts)
 
