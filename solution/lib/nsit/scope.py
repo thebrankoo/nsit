@@ -140,6 +140,7 @@ def touched(tool_name, tool_input, cwd, root):
     return (rel, True) if rel is not None else None
 
 
+EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 _EDIT_PATH_KEY = {"Edit": "file_path", "Write": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
 
 

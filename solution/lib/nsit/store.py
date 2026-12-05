@@ -200,6 +200,36 @@ class Store:
         self.append_log({"action": "render", "id": fm["id"]})
         return True
 
+    def record_violation(self, lesson_id, how, what):
+        """Count one violation of an active lesson. The count is kept on the lesson file; a lesson that is not in
+        block mode and reaches ESCALATE_AFTER violations moves up to block (gate if the plugin can't check it),
+        and that is logged. Read and written under a lock: hooks of parallel tool calls run at the same time.
+        `how` is "edit", "command" or "correction", `what` the path, command or words. Returns
+        (lesson now, mode before), or None if there is nothing to count (ended, gone, or unsafe to write)."""
+        self.ensure()
+        with _locked(self.state_dir / "lessons.lock"):
+            found = next(((p, fm) for p, fm in self.lessons() if fm.get("id") == lesson_id), None)
+            if found is None or found[1].get("status") != "active":
+                return None
+            path, fm = found
+            before = fm.get("mode")
+            count = (fm.get("violations") if isinstance(fm.get("violations"), int) else 0) + 1
+            fm = {**fm, "violations": count}
+            target = lessonfmt.hardest_mode(fm)
+            if (before != "block" and count >= lessonfmt.ESCALATE_AFTER
+                    and lessonfmt.MODE_ORDER.get(target, 2) < lessonfmt.mode_rank(fm)):
+                fm["mode"] = target
+            try:
+                self.write_lesson(fm, path)
+            except redact.SecretRefused:
+                return None
+            self.append_log({"action": "violation", "id": lesson_id, "how": how, "what": _clip(what, 120),
+                             "violations": count})
+            if fm["mode"] != before:
+                self.append_log({"action": "escalate", "id": lesson_id, "from": before, "to": fm["mode"],
+                                 "violations": count})
+        return fm, before
+
     def append_log(self, entry):
         self.ensure()
         line = json.dumps(redact.clean({"time": now(), **entry}), ensure_ascii=False)
@@ -223,6 +253,11 @@ def _locked(path):
         except OSError:
             pass
         yield
+
+
+def _clip(text, n):
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
 def _slug(text, n=6, max_len=48):

@@ -50,6 +50,14 @@ Fields:
   - `"tasks"`: 2 to 5 lowercase keywords for when the person's message is about it, e.g. `["checkout", "cart"]`;
   - `{"always": true}` only for a rule that truly applies everywhere in the project. Always-on lessons are shown at every session start, so keep them few.
 - `until` (optional): when it stops applying, as text (`"until the redesign is merged"`).
+- `target` and `polarity` (optional, together): when the rule is about one thing an action can be checked for, name it as a literal text and say `"forbid"` (it must not appear in the change or command) or `"require"` (it must appear). Example: `"target": "--no-verify", "polarity": "forbid"`. Judge the wording of a rule that is about a path or a command by the path or command alone: no target needed.
+
+### Enforcement
+
+- A rule that keeps getting broken is enforced harder: the plugin counts every action that breaks it (a command that matches its `scope.commands`, an edit to a file under its `scope.paths` when the rule is to leave them alone or its target is broken) and every time the person says it again. At the second violation the lesson moves to **block**: the action is refused every time, not once.
+- A rule the person states with "never" or "must not" starts in block when its scope names paths or commands, or it has a target and polarity. Otherwise it starts in gate: the plugin only blocks what it can check. So give such a rule a `paths` or `commands` scope when it has one.
+- If the person says something again that a lesson already holds, the plugin tells you which lesson. Follow it, and don't record it a second time (`nsit skip --reason "already a lesson"`).
+- When an action is refused as breaking a block lesson, don't retry it or look for a way around: do it the way the lesson says, or tell the person what stops you.
 
 If `nsit add` refuses, it says what is missing. Fix the JSON and run it again in the same turn. A refusal that says a field "still looks like a secret" means a path, command, task or anchor holds one: describe it instead ("the deploy key file"). Anything secret-looking in `rule`, `why` or `words` is replaced by `[REDACTED:<kind>]` before it is kept.
 

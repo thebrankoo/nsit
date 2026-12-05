@@ -76,6 +76,17 @@ How strongly a lesson is enforced: remind, gate or block.
 The refusal of the first edit in a scope whose lessons this agent has not been shown, with those lessons as the reason; the retry is allowed. Also applies to the first Write of a new file there, and to the first Bash command that a gate-mode lesson's command scope covers.
 _Avoid_: block (that is a mode that refuses every time)
 
+**Block**:
+The refusal, every time, of an action that breaks a block-mode lesson. A lesson starts in block when it is stated with "never" or "must not" and the plugin can check it, or reaches it by escalation. Only an action the plugin can check is blocked: a command matching the lesson's command regex, an edit under its path scope when the rule is to leave them alone, or a change or command that breaks its target.
+_Avoid_: gate (that refuses once)
+
 **Violation**:
-An action or repeated correction that goes against an active lesson.
+An action or repeated correction that goes against an active lesson. The number is kept on the lesson (`violations`) and each one is logged.
 _Avoid_: breach, miss
+
+**Escalation**:
+A lesson broken a second time moving up to block, or to gate when the plugin can't check it. Logged.
+_Avoid_: promotion
+
+**Target**:
+The one literal text a rule is about, with a polarity (forbid or require). It makes a rule checkable that has no path or command to check.

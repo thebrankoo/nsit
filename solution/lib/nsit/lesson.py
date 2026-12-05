@@ -16,6 +16,9 @@ INPUT_KEYS = {"rule", "why", "source", "scope", "until", "anchors", "target", "p
 SCOPE_LISTS = ("paths", "commands", "tasks")
 TASK_KEYWORDS = (2, 5)  # a task scope is 2 to 5 lowercase single words
 MODE_ORDER = {"block": 0, "gate": 1, "remind": 2}  # most enforced first
+POLARITIES = ("forbid", "require")
+NEVER = re.compile(r"\b(never|must not|mustn'?t|must never)\b", re.I)  # wording that makes a rule hard
+ESCALATE_AFTER = 2  # violations after which a lesson that keeps being broken moves up a mode
 UNTIL_KINDS = {"branch_merged", "date", "path_exists", "path_missing", "text"}
 
 EXAMPLE = ('{"rule": "...", "why": "...", "source": {"by": "user", "words": "<their words>"}, '
@@ -71,6 +74,24 @@ def is_always_on(fm):
     return not ((is_failure(fm) or fm.get("evidence")) and scope.get("commands"))
 
 
+def checkable(fm):
+    """True if the plugin can tell from an action whether it breaks the lesson: the lesson names a path or a
+    command regex, or a target with a polarity. Only such a lesson is ever blocked; any other caps at gate."""
+    scope = fm.get("scope") or {}
+    return bool(scope.get("paths") or scope.get("commands") or (fm.get("target") and fm.get("polarity")))
+
+
+def states_never(rule, words):
+    """True if the rule or the person's words say "never" or "must not"."""
+    return bool(NEVER.search(f"{rule or ''} {words or ''}"))
+
+
+def hardest_mode(fm):
+    """The mode a lesson that keeps being broken (or is stated with "never") rises to: block if it can be
+    checked, else gate."""
+    return "block" if checkable(fm) else "gate"
+
+
 class Invalid(Exception):
     def __init__(self, problems):
         super().__init__("; ".join(problems))
@@ -102,10 +123,11 @@ def from_input(data, turn, lesson_id, time, failure=None):
     if not (isinstance(anchors, list) and all(isinstance(a, str) for a in anchors)):
         problems.append('anchors must be a list of paths, e.g. "anchors": ["src/billing/fees.js"]')
     evidence = _evidence(failure, source, scope, problems)
+    target, polarity = _target(data.get("target"), data.get("polarity"), problems)
     if problems:
         raise Invalid(problems)
 
-    return {
+    fm = {
         "id": lesson_id,
         "status": "active",
         "mode": "remind",
@@ -117,10 +139,25 @@ def from_input(data, turn, lesson_id, time, failure=None):
         "anchors": anchors,
         "violations": 0,
         "supersedes": None,
-        "target": data.get("target"),
-        "polarity": data.get("polarity"),
+        "target": target,
+        "polarity": polarity,
         "evidence": evidence,
     }
+    if states_never(rule, f'{source["words"]} {fm["source"].get("words")}'):
+        fm["mode"] = hardest_mode(fm)
+    return fm
+
+
+def _target(target, polarity, problems):
+    """The one checkable thing a rule is about (a literal text) and whether the rule forbids or requires it."""
+    if target is None and polarity is None:
+        return None, None
+    hint = ('"target": "parseFloat", "polarity": "forbid" (the text that must not appear) or "require" '
+            '(the text that must appear)')
+    if not (isinstance(target, str) and target.strip()) or polarity not in POLARITIES:
+        problems.append("target and polarity go together: " + hint)
+        return None, None
+    return target.strip(), polarity
 
 
 def _evidence(failure, source, scope, problems):

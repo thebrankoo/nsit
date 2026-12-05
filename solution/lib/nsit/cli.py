@@ -20,6 +20,8 @@ USAGE = """usage: nsit <command>
 
 scope is {"paths": [globs]}, {"commands": [regexes]}, {"tasks": [keywords]} (any mix),
 or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition), "from_draft" (the id of the draft this lesson completes), "from_failure" (the id of the failed command it was learned from: source {"by": "failure"} needs it, and scope.commands).
+"target" and "polarity" ("forbid" or "require") name one literal text the rule is about, so an action can be checked against it.
+A rule that says "never" or "must not" starts in block mode if it names paths, commands or a target (else in gate).
 """
 
 
@@ -92,7 +94,13 @@ def add(store, args, stdin, stdout, stderr):
         _settle_turn(store, "add", fm["id"])
     where = ("always-on: shown at the start of every session" if lessonfmt.is_always_on(fm)
              else "shown where its scope applies")
-    stdout.write(f"Recorded {fm['id']}: {fm['rule']} ({where}). File: {path.relative_to(store.root)}\n")
+    hard = {"block": " In block mode: an action that breaks it is refused every time.",
+            "gate": " In gate mode: the first action in its scope is refused until it has been seen."}
+    if fm["mode"] == "gate" and lessonfmt.states_never(fm["rule"], fm["source"].get("words")):
+        hard["gate"] += (" It stays at gate because the plugin can't check an action against it: scope it to paths "
+                         "or commands, or give a target and polarity, to have it blocked.")
+    stdout.write(f"Recorded {fm['id']}: {fm['rule']} ({where}).{hard.get(fm['mode'], '')} "
+                 f"File: {path.relative_to(store.root)}\n")
     return 0
 
 
