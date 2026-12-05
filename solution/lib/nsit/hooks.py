@@ -95,8 +95,9 @@ def user_prompt_submit(payload, store):
 
 
 def post_tool_use(payload, store):
-    """After Claude reads or searches a path, bring up the lessons for that path. Claude has read before
-    editing in every prototype run, and context added here lands before its next edit."""
+    """After Claude reads or searches a path, bring up the lessons for that path. Context added here reaches
+    Claude before its next tool call, so it can shape the edit that follows (the gate, #7, covers a first edit
+    made without reading)."""
     hit = scope.touched(payload.get("tool_name"), payload.get("tool_input"), payload.get("cwd"), store.root)
     if hit is None:
         return None

@@ -1,4 +1,4 @@
-"""Renderer: lesson bodies, one-line lessons, and the session-start digest."""
+"""Renderer: lesson bodies, one-line lessons, the session-start digest and warning, and injected lessons."""
 from . import lesson as lessonfmt
 
 LINE_MAX = 160          # one lesson line

@@ -2,7 +2,8 @@
 
     lessons/<id>-<slug>.md   one file per active or stale lesson (committed)
     log.jsonl                append-only change history (committed)
-    .state/                  session scratch, gitignored, cleared at session start
+    .state/                  session scratch, gitignored, cleared at session start: the current turn
+                             (turn.json) and which lessons each agent was shown (shown.json, shown.lock)
 """
 import json
 import os

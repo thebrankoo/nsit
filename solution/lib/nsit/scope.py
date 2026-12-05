@@ -98,8 +98,6 @@ def literal_dir(pattern):
         if is_glob(part):
             break
         keep.append(part)
-    else:  # no wildcard at all: the whole thing is the path
-        return "/".join(keep)
     return "/".join(keep)
 
 
