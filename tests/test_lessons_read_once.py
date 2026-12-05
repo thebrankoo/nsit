@@ -34,7 +34,7 @@ class ReadOnceTest(PluginTest):
         self.parses = None
         self.project.hook = self.counting_hook  # every hook call of this test goes through the counter
 
-    def counting_hook(self, payload, env=None, raw=None):
+    def counting_hook(self, payload):
         env = self.project.env(CLAUDE_PROJECT_DIR=str(self.project.root), CLAUDE_PLUGIN_ROOT=str(PLUGIN))
         proc = subprocess.run([sys.executable, "-I", "-c", DRIVER, str(PLUGIN / "lib")], input=json.dumps(payload),
                               capture_output=True, text=True, cwd=self.project.root, env=env, timeout=20)

@@ -191,7 +191,7 @@ def user_prompt_submit(payload, store):
     return out
 
 
-def _repeated_corrections(store, prompt, matched, lessons=None):
+def _repeated_corrections(store, prompt, matched, lessons):
     """The person says again what active lessons already hold: count it as a violation of each (the one it
     repeats most: a message about one thing must not push other lessons up). Returns (lesson now, escalated) pairs."""
     scored = [(enforce.repeat_score(fm, prompt, matched), p, fm) for p, fm in _ranked(store, lambda fm: True, lessons)]
@@ -369,19 +369,19 @@ def pre_tool_use(payload, store):
     return _block(tool, payload, store, lessons) or _gate(tool, payload, store, lessons)
 
 
-def _in_block(store, lessons=None):
+def _in_block(store, lessons):
     """The active lessons in block mode."""
     return _ranked(store, lambda fm: fm.get("mode") == "block", lessons)
 
 
-def _block(tool, payload, store, lessons=None):
+def _block(tool, payload, store, lessons):
     """Refuse, every time, a file change that breaks a block-mode lesson."""
     broken = enforce.violated_by_edit(store, _in_block(store, lessons), tool, payload.get("tool_input"),
                                       payload.get("cwd"))
     return _deny(render.blocked(_scrubbed(store, broken))) if broken else None
 
 
-def _block_command(payload, store, lessons=None):
+def _block_command(payload, store, lessons):
     """Refuse, every time, a Bash command that breaks a block-mode lesson."""
     command = _command_of(payload)
     broken = enforce.violated_by_command(_in_block(store, lessons), command) if command else []
@@ -399,7 +399,7 @@ def _scrubbed(store, lessons):
     return out
 
 
-def _gate_command(payload, store, lessons=None):
+def _gate_command(payload, store, lessons):
     """Refuse the first command that a gate-mode lesson covers, with the lessons as the reason; the retry is
     allowed (same rule as the gate on edits). Reminders are not gated: they come up next to an error."""
     command = _command_of(payload)
@@ -412,7 +412,7 @@ def _gate_command(payload, store, lessons=None):
     return _deny(render.refusal(shown, command=True))
 
 
-def _gate(tool, payload, store, lessons=None):
+def _gate(tool, payload, store, lessons):
     """Refuse the first edit in the scope of lessons this agent has not been shown, with those lessons as the
     reason. Text a hook adds before an edit reaches Claude only after it has run (ADR 0003); a refusal arrives
     before. The refusal counts as shown, so the retry passes. Lessons already shown (after a Read, say) are not
