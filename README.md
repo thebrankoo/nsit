@@ -14,14 +14,14 @@ You tell Claude something once ("money is always integer cents", "never use `--n
 
 ## Install
 
-Needs Claude Code and `python3` and `git` on the PATH (if either is missing the hooks do nothing and exit quietly).
+Needs Claude Code and `python3` on the PATH (without `python3` the hooks do nothing and exit quietly). `git` is needed too for the branch-merged end condition and for following renamed paths; without it the rest still works.
 
 ```
 /plugin marketplace add thebrankoo/nsit
 /plugin install never-say-it-twice@never-say-it-twice
 ```
 
-Or from a shell: `claude plugin marketplace add thebrankoo/nsit --scope project` then `claude plugin install never-say-it-twice@never-say-it-twice --scope project`. To try a local clone instead, use its path in place of `thebrankoo/nsit`, or run `claude --plugin-dir /full/path/to/nsit/solution`, or `./try-plugin <project folder>` to try it on another project with none of your own setup.
+Or from a shell: `claude plugin marketplace add thebrankoo/nsit --scope project` then `claude plugin install never-say-it-twice@never-say-it-twice --scope project`. To try a local clone instead, use its path in place of `thebrankoo/nsit`, or run `claude --plugin-dir /full/path/to/nsit/solution`.
 
 Then work as usual. There is nothing to configure: the hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PreCompact`, `Stop`) all go through one dispatcher, and two skills (`record-lesson`, `fix-instructions`) tell Claude how to record a lesson and how to repair instructions. Ask Claude to run `nsit list` to see what is kept; `nsit help` lists the other commands (`add`, `skip`, `discard`, `end`, `fix-instructions`).
 
