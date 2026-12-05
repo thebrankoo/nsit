@@ -2,7 +2,7 @@
 so Claude can fix the call in the same turn."""
 import json
 
-from . import conflicts, drafts, ending, failures
+from . import conflicts, drafts, ending, failures, instructions
 from . import lesson as lessonfmt
 from . import redact
 from .store import Store, now, root_for_cli
@@ -21,6 +21,10 @@ USAGE = """usage: nsit <command>
   nsit end <id> --because "..."
                         end a lesson (L-0001) whose end condition has come true: it is archived with the reason
   nsit list             show the active lessons and the drafts
+  nsit fix-instructions
+                        list the lines of CLAUDE.md and .claude/rules/ that a lesson contradicts, that name a path
+                        that moved, or that repeat another line. It changes nothing: you fix each line in place with
+                        the Edit tool (the person approves it). Lessons are never added to those files
   nsit help             show this help
 
 scope is {"paths": [globs]}, {"commands": [regexes]}, {"tasks": [keywords]} (any mix),
@@ -40,6 +44,8 @@ def main(argv, stdin, stdout, stderr):
         return add(store, args, stdin, stdout, stderr)
     if cmd == "list":
         return list_(store, stdout)
+    if cmd == "fix-instructions":
+        return fix_instructions(store, args, stdout, stderr)
     if cmd == "skip":
         return skip(store, args, stderr)
     if cmd == "end":
@@ -136,6 +142,18 @@ def add(store, args, stdin, stdout, stderr):
         stdout.write("It was the same rule in the same scope as that lesson, so --distinct was not applied.\n")
     for old_id, target in archived:
         stdout.write(f"Superseded {old_id}: moved to {target.relative_to(store.root)}\n")
+    stdout.write(instructions.pointer(store.root, [(path, fm)]))
+    return 0
+
+
+def fix_instructions(store, args, stdout, stderr):
+    """Report the instruction lines to fix. Read-only: the edit is Claude's, and the person approves it."""
+    if args:
+        stderr.write("nsit fix-instructions: takes no arguments. It lists the lines of CLAUDE.md and "
+                     ".claude/rules/ to fix; you fix them with the Edit tool.\n")
+        return 2
+    active = [(p, f) for p, f in store.lessons() if f.get("status") == "active"]
+    stdout.write(instructions.report(store.root, active))
     return 0
 
 
