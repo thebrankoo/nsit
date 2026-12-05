@@ -49,9 +49,9 @@ def flush(store):
     turn = store.read_turn()
     if not turn or not turn.get("flagged") or turn.get("recorded") or turn.get("drafted"):
         return None
-    store.update_turn(drafted=True)
     words = " ".join((turn.get("prompt") or "").split())
     if not words:
+        store.update_turn(drafted=True)  # nothing safe to keep: the turn is dealt with
         return None
     if len(words) > WORDS_MAX:
         words = words[: WORDS_MAX - 1].rstrip() + "…"
@@ -61,9 +61,25 @@ def flush(store):
     try:
         _write(store, fm)
     except redact.SecretRefused:
+        store.update_turn(drafted=True)
         return None
+    store.update_turn(drafted=True, draft_id=fm["id"])  # only once the file is written: a failed write retries
     store.append_log({"action": "draft", "id": fm["id"], "session": fm["session"]})
     return fm
+
+
+def of_turn(store):
+    """The draft made from the current turn's remark, still unrecorded, or None."""
+    turn = store.read_turn()
+    if not turn or turn.get("recorded") or not turn.get("draft_id"):
+        return None
+    path = find(store, turn["draft_id"])
+    if path is None:
+        return None
+    try:
+        return lessonfmt.parse(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def remove(store, draft_id):

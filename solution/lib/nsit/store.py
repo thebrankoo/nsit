@@ -107,7 +107,7 @@ class Store:
             self.write_turn({**turn, **changes})
 
     def mark_recorded(self, how):
-        """The turn was dealt with: `how` is "add", "update" or "skip". Stop then does not send Claude back."""
+        """The turn was dealt with: `how` is "add" or "skip" ("update" joins them with its ticket). Stop then does not send Claude back."""
         self.update_turn(recorded=how)
 
     def show_once(self, agent, ranked, limit):

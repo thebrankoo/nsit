@@ -20,6 +20,17 @@ _Avoid_: rule, lesson
 A remark flagged as a likely lesson that was never completed into one.
 _Avoid_: pending lesson, candidate
 
+**Nudge**:
+The note Claude gets in the same turn when a message looks like a lesson, asking it to record the lesson or to skip.
+_Avoid_: reminder (that is a mode)
+
+**Send-back**:
+The one time per turn the plugin stops Claude from finishing because a flagged message got neither a lesson nor a skip.
+_Avoid_: retry, loop
+
+**Skip**:
+Claude's silent statement that a flagged message was not a lesson (`nsit skip`). It ends the send-back and saves no draft.
+
 **Source**:
 Who said a lesson, when, in which session, and their words.
 _Avoid_: origin, provenance

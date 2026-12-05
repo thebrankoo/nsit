@@ -119,6 +119,8 @@ def stop(payload, store):
     prompt_id = payload.get("prompt_id")
     if prompt_id and turn.get("prompt_id") and prompt_id != turn["prompt_id"]:
         return None  # not the turn we flagged
+    if turn.get("drafted"):
+        return None  # already kept as a draft (PreCompact did it mid-turn): don't send Claude back as well
     if payload.get("stop_hook_active") is True or turn.get("blocked"):
         drafts.flush(store)
         return None
@@ -129,7 +131,7 @@ def stop(payload, store):
 def pre_compact(payload, store):
     """The context is about to be summarised. Keep an unrecorded flagged remark as a draft and tell the summary
     to carry it over."""
-    draft = drafts.flush(store)
+    draft = drafts.flush(store) or drafts.of_turn(store)  # drafted earlier this turn: still carry it over
     return render.compact_instructions(draft) if draft else None
 
 

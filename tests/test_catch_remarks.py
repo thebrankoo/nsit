@@ -234,6 +234,51 @@ class PreCompact(PluginTest):
         self.assertIn("D-0001", self.s.compact().context())
 
 
+class MidTurnCompaction(PluginTest):
+    """PreCompact can fall in the middle of a flagged turn: the draft it saves must not outlive what Claude does next."""
+
+    def setUp(self):
+        super().setUp()
+        self.s = Session(self.project)
+        self.s.start()
+        self.s.say(REMARK)
+        self.s.pre_compact()
+
+    def test_the_stop_after_it_does_not_send_claude_back_as_well(self):
+        self.assertEqual(self.s.stop().out, "")
+
+    def test_a_skip_afterwards_drops_the_draft(self):
+        self.s.p.nsit("skip", "--reason", "one-off request")
+        self.assertEqual(self.project.draft_files(), [])
+
+    def test_recording_the_lesson_afterwards_drops_the_draft(self):
+        self.assertEqual(self.s.add(lesson()).code, 0)
+        self.assertEqual(self.project.draft_files(), [])
+
+    def test_a_second_compaction_still_tells_the_summary_to_keep_it(self):
+        self.assertIn(REMARK, self.s.pre_compact().out)
+
+    def test_completing_an_old_draft_does_not_settle_the_flagged_remark(self):
+        Session(self.project).start()  # keeps nothing: the draft above is the only one
+        s2 = Session(self.project)
+        s2.start()
+        s2.say(REMARK + " again")
+        self.assertEqual(s2.add({**lesson(), "from_draft": "D-0001"}).code, 0)
+        self.assertIsNotNone(blocked(s2.stop()))
+
+
+class SkipReason(PluginTest):
+    def test_a_secret_in_the_reason_is_redacted_in_the_log(self):
+        s = Session(self.project)
+        s.start()
+        s.say(REMARK)
+        key = "sk-" + "ant-" + "Ab3dE5gH7jK9mN1pQ3sT5vW7yZ"
+        self.assertEqual(s.p.nsit("skip", "--reason", f"it was about {key}").code, 0)
+        text = (self.project.store / "log.jsonl").read_text()
+        self.assertNotIn("Ab3dE5gH7jK9mN1pQ3sT5vW7yZ", text)
+        self.assertIn("REDACTED", text)
+
+
 class Corpora(unittest.TestCase):
     """The prototype's three wording corpora, through the UserPromptSubmit hook. Floors sit a little under what
     the patterns scored when this was written (see each row); the last corpus was never used to tune them

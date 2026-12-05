@@ -74,10 +74,11 @@ def add(store, args, stdin, stdout, stderr):
         return 2
     store.append_log({"action": "add", "id": fm["id"], "session": fm["source"].get("session"),
                       "lesson": fm})
-    store.mark_recorded("add")
-    if from_draft:
+    if from_draft:  # completes an earlier remark: says nothing about the one flagged in this turn
         drafts.remove(store, from_draft)
         store.append_log({"action": "complete-draft", "draft": from_draft, "id": fm["id"]})
+    else:
+        _settle_turn(store, "add", fm["id"])
     where = ("always-on: shown at the start of every session" if lessonfmt.is_always_on(fm)
              else "shown where its scope applies")
     stdout.write(f"Recorded {fm['id']}: {fm['rule']} ({where}). File: {path.relative_to(store.root)}\n")
@@ -100,8 +101,18 @@ def skip(store, args, stderr):
         store.append_log({"action": "skip", "session": turn.get("session_id"), "reason": " ".join(reason.split())})
     except redact.SecretRefused:
         store.append_log({"action": "skip", "session": turn.get("session_id"), "reason": "(withheld)"})
-    store.mark_recorded("skip")
+    _settle_turn(store, "skip")
     return 0
+
+
+def _settle_turn(store, how, lesson_id=None):
+    """The flagged turn was dealt with. If its remark had already been saved as a draft (PreCompact does that
+    mid-turn), the draft goes: it is recorded, or it was not a lesson."""
+    own = drafts.of_turn(store)  # before mark_recorded: of_turn only answers for an unrecorded turn
+    store.mark_recorded(how)
+    if own and drafts.remove(store, own["id"]):
+        store.append_log({"action": "complete-draft" if lesson_id else "discard-draft", "id": own["id"],
+                          **({"lesson": lesson_id} if lesson_id else {})})
 
 
 def discard(store, args, stdout, stderr):
