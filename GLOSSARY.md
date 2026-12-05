@@ -21,7 +21,7 @@ A remark flagged as a likely lesson that was never completed into one.
 _Avoid_: pending lesson, candidate
 
 **Nudge**:
-The note Claude gets in the same turn when a message looks like a lesson, asking it to record the lesson or to skip.
+The note Claude gets in the same turn when a message looks like a lesson, asking it to record the lesson or to skip. A failed command that may be worth a lesson gets a note too, asking only to record it (there is nothing to skip: ignoring it is enough).
 _Avoid_: reminder (that is a mode)
 
 **Send-back**:
@@ -35,6 +35,14 @@ Claude's silent statement that a flagged message was not a lesson (`nsit skip`).
 Who said a lesson, when, in which session, and their words.
 _Avoid_: origin, provenance
 
+**Failure**:
+A Bash command that failed, kept with its first error line (`F-0001`). It becomes a lesson only when Claude records one from it.
+_Avoid_: error log
+
+**Evidence**:
+The failing command, its error line and the command that worked, kept inside a lesson learned from a failure.
+_Avoid_: proof, context
+
 ## Where and when
 
 **Scope**:
@@ -42,7 +50,7 @@ Where a lesson applies: the paths, commands or tasks it is meant for.
 _Avoid_: context, area
 
 **Always-on lesson**:
-A lesson with no path or task scope, shown at the start of every session.
+A lesson with no path or task scope, shown at the start of every session. A lesson learned from a failure and scoped to commands is not: it comes up where that command fails.
 _Avoid_: global rule
 
 **End condition**:
@@ -65,7 +73,7 @@ Where ended and superseded lessons are kept: still readable as history, never sh
 How strongly a lesson is enforced: remind, gate or block.
 
 **Gate**:
-The refusal of the first edit in a scope whose lessons this agent has not been shown, with those lessons as the reason; the retry is allowed. Also applies to the first Write of a new file there.
+The refusal of the first edit in a scope whose lessons this agent has not been shown, with those lessons as the reason; the retry is allowed. Also applies to the first Write of a new file there, and to the first Bash command that a gate-mode lesson's command scope covers.
 _Avoid_: block (that is a mode that refuses every time)
 
 **Violation**:

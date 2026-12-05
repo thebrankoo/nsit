@@ -9,7 +9,7 @@ import json
 import os
 import shlex
 
-from . import drafts, patterns
+from . import drafts, failures, patterns
 from . import lesson as lessonfmt
 from . import redact, render, scope
 from .approve import is_exact_nsit
@@ -40,6 +40,11 @@ def main(stdin, stdout):
 
 def _context(event, text):
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
+
+
+def _deny(reason):
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": reason}}
 
 
 def _agent(payload):
@@ -109,6 +114,9 @@ def user_prompt_submit(payload, store):
                   lambda fm: scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt))
     if matched:
         text = render.NUDGE
+        failed = failures.latest(store, payload.get("session_id"))
+        if failed and not failed.get("lesson"):  # the person may be correcting how that command is run
+            text += "\n" + render.correction_note(failed)
         if out:
             text = out["hookSpecificOutput"]["additionalContext"] + "\n" + text
         out = _context("UserPromptSubmit", text)
@@ -143,7 +151,10 @@ def pre_compact(payload, store):
 def post_tool_use(payload, store):
     """After Claude reads or searches a path, bring up the lessons for that path. Context added here reaches
     Claude before its next tool call, so it can shape the edit that follows (the gate, #7, covers a first edit
-    made without reading)."""
+    made without reading). After a Bash command that worked, notice when it is another way of doing what an
+    earlier command of the session failed at."""
+    if payload.get("tool_name") == "Bash":
+        return _bash_worked(payload, store)
     hit = scope.touched(payload.get("tool_name"), payload.get("tool_input"), payload.get("cwd"), store.root)
     if hit is None:
         return None
@@ -152,15 +163,74 @@ def post_tool_use(payload, store):
                    lambda fm: scope.path_in_scope(rel, (fm.get("scope") or {}).get("paths") or [], folder))
 
 
+def _command_of(payload):
+    """The Bash command of a hook payload, or None for the plugin's own commands, odd payloads and no command."""
+    command = (payload.get("tool_input") or {}).get("command") if isinstance(payload.get("tool_input"), dict) else None
+    if not isinstance(command, str) or not command.strip() or is_exact_nsit(command):
+        return None
+    return command
+
+
+def _covering(store, command):
+    """The active lessons whose command scope covers `command`, most enforced first."""
+    return _ranked(store, lambda fm: scope.command_matches((fm.get("scope") or {}).get("commands") or [], command))
+
+
+def _bash_worked(payload, store):
+    """A Bash command worked. If it is another way of doing what a failed command of this session tried, and no
+    lesson covers that command yet, ask Claude to record the lesson with the failure as evidence."""
+    command = _command_of(payload)
+    if command is None:
+        return None
+    entry = failures.fixed_by(store, payload.get("session_id"), command)
+    if entry is None or _covering(store, entry["command"]):
+        return None
+    return _context("PostToolUse", render.fixed_proposal(entry))
+
+
+def post_tool_use_failure(payload, store):
+    """A Bash command failed. Keep it, show the lessons that cover it next to the error, and, if it is the same
+    failure as in an earlier session and no lesson covers it, ask Claude to record one."""
+    command = _command_of(payload)
+    if command is None or payload.get("is_interrupt") is True:
+        return None
+    entry, came_before = failures.record(store, payload.get("session_id"), command, payload.get("error"))
+    shown = []
+    for path, fm in _covering(store, command)[:render.INJECT_MAX]:
+        try:
+            shown.append(store.scrub(path, fm))
+        except redact.SecretRefused:
+            continue
+    if shown:
+        return _context("PostToolUseFailure", render.failure_lessons(shown))
+    if entry is not None and came_before and not entry.get("lesson"):
+        return _context("PostToolUseFailure",
+                        render.again_proposal(entry))
+    return None
+
+
 def pre_tool_use(payload, store):
     tool = payload.get("tool_name")
     if tool == "Bash":
         command = (payload.get("tool_input") or {}).get("command")
         if not is_exact_nsit(command):
-            return None
+            return _gate_command(payload, store)
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
                                        "permissionDecisionReason": "nsit: recording this project's lessons"}}
     return _gate(tool, payload, store)
+
+
+def _gate_command(payload, store):
+    """Refuse the first command that a gate-mode lesson covers, with the lessons as the reason; the retry is
+    allowed (same rule as the gate on edits). Reminders are not gated: they come up next to an error."""
+    command = _command_of(payload)
+    if command is None:
+        return None
+    ranked = [(p, fm) for p, fm in _covering(store, command) if fm.get("mode") in GATED_MODES]
+    shown = store.show_once(_agent(payload), ranked, len(ranked))
+    if not shown:
+        return None
+    return _deny(render.refusal(shown, command=True))
 
 
 def _gate(tool, payload, store):
@@ -182,8 +252,7 @@ def _gate(tool, payload, store):
     shown = store.show_once(_agent(payload), ranked, len(ranked))  # no cap: the retry has to be allowed
     if not shown:
         return None
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                   "permissionDecisionReason": render.refusal(shown)}}
+    return _deny(render.refusal(shown))
 
 
 HANDLERS = {
@@ -191,6 +260,7 @@ HANDLERS = {
     "UserPromptSubmit": user_prompt_submit,
     "PreToolUse": pre_tool_use,
     "PostToolUse": post_tool_use,
+    "PostToolUseFailure": post_tool_use_failure,
     "Stop": stop,
     "PreCompact": pre_compact,
 }

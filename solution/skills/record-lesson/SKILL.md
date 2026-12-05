@@ -80,6 +80,25 @@ EOF
 
 `nsit list` shows the active lessons and the drafts.
 
+## When a command failed
+
+The plugin keeps every failed Bash command (the command and its first error line, redacted) as a numbered failure, `F-0001`. It asks you for a lesson only in three cases: a similar command worked after the failure, the same failure came back in a later session, or the person corrected how that command is run. The note names the failure and shows the evidence. If it is a lasting fact about this project (the real test command, a flag it needs, a service that has to be up), record it. If it was a one-off (a typo, a flaky network), carry on and say nothing.
+
+```bash
+nsit add <<'EOF'
+{"rule": "Run the tests with pnpm vitest run, not npm test.",
+ "why": "The project has no npm test script.",
+ "source": {"by": "failure"},
+ "scope": {"commands": ["^npm test( |$)"]},
+ "from_failure": "F-0001"}
+EOF
+```
+
+- `"from_failure"` is the id from the note. The plugin copies the failing command, its error line and the command that worked into the lesson as its evidence, so don't copy them yourself.
+- A lesson with `"by": "failure"` needs `from_failure` and a `scope.commands` regex that matches the failing command. The note suggests one.
+- When the person corrected the command, record their words as usual (`"by": "user"`) and add `"from_failure"` too, so the failure stays as evidence.
+- Later, a failure of a covered command shows the lesson next to its error. In gate mode the first run of the command is refused with the lesson, and running it again is allowed.
+
 ## When the plugin flags the person's message
 
 - A message that looks like a lesson comes with a note from the plugin. If it states something durable, record it with `nsit add` in the same turn. If it was only a request for the task at hand ("don't touch the tests for now"), run `nsit skip --reason "one-off request for this task"`. It prints nothing. Then carry on, and never mention the note, the skip or the plugin in your reply to the person.

@@ -2,7 +2,7 @@
 so Claude can fix the call in the same turn."""
 import json
 
-from . import drafts
+from . import drafts, failures
 from . import lesson as lessonfmt
 from . import redact
 from .store import Store, now, root_for_cli
@@ -19,7 +19,7 @@ USAGE = """usage: nsit <command>
   nsit help             show this help
 
 scope is {"paths": [globs]}, {"commands": [regexes]}, {"tasks": [keywords]} (any mix),
-or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition), "from_draft" (the id of the draft this lesson completes).
+or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition), "from_draft" (the id of the draft this lesson completes), "from_failure" (the id of the failed command it was learned from: source {"by": "failure"} needs it, and scope.commands).
 """
 
 
@@ -60,11 +60,20 @@ def add(store, args, stdin, stdout, stderr):
         # redact the raw input, before whitespace is collapsed: a pasted .env is recognised by its lines
         data = redact.clean(data, free=lessonfmt.INPUT_FREE_TEXT)
         from_draft = data.pop("from_draft", None) if isinstance(data, dict) else None
+        from_failure = data.pop("from_failure", None) if isinstance(data, dict) else None
+        failure = None
+        if from_failure is not None:
+            failure = failures.get(store, from_failure) if isinstance(from_failure, str) else None
+            if failure is None:
+                stderr.write(f"nsit add: nothing was recorded. There is no failure {from_failure!r}: use the id "
+                             f"the plugin gave when it offered the failure (F-0001), or leave out "
+                             f"\"from_failure\".\n")
+                return 2
         if from_draft is not None and not (isinstance(from_draft, str) and drafts.find(store, from_draft)):
             stderr.write(f"nsit add: nothing was recorded. There is no draft {from_draft!r}: leave out "
                          f"\"from_draft\", or use an id from the drafts list (`nsit list`).\n")
             return 2
-        fm = lessonfmt.from_input(data, store.read_turn(), store.next_id(), now())
+        fm = lessonfmt.from_input(data, store.read_turn(), store.next_id(), now(), failure)
         path, fm = store.write_lesson(fm)
     except redact.SecretRefused as e:
         return _refuse(stderr, e)
@@ -74,10 +83,12 @@ def add(store, args, stdin, stdout, stderr):
         return 2
     store.append_log({"action": "add", "id": fm["id"], "session": fm["source"].get("session"),
                       "lesson": fm})
+    if failure:
+        failures.mark_lesson(store, failure["id"], fm["id"])
     if from_draft:  # completes an earlier remark: says nothing about the one flagged in this turn
         drafts.remove(store, from_draft)
         store.append_log({"action": "complete-draft", "draft": from_draft, "id": fm["id"]})
-    else:
+    elif not (failure and lessonfmt.is_failure(fm)):  # a lesson learned from a command says nothing about the remark
         _settle_turn(store, "add", fm["id"])
     where = ("always-on: shown at the start of every session" if lessonfmt.is_always_on(fm)
              else "shown where its scope applies")
