@@ -47,7 +47,7 @@ def overlapping_scopes(a, b):
     la, lb = _lists(a), _lists(b)
     if not _named(la) or not _named(lb):
         return True
-    return (any(_paths_meet(x, y) for x in la["paths"] for y in lb["paths"])
+    return (any(paths_meet(x, y) for x in la["paths"] for y in lb["paths"])
             or any(_program(x) == _program(y) for x in la["commands"] for y in lb["commands"])
             or bool(set(la["tasks"]) & set(lb["tasks"])))
 
@@ -58,7 +58,7 @@ def _area(pattern):
     return scope_.literal_dir(pattern) if "/" in pattern.rstrip("/") else ""
 
 
-def _paths_meet(x, y):
+def paths_meet(x, y):
     if scope_.clean(x) == scope_.clean(y):
         return True
     dx, dy = _area(x), _area(y)
@@ -72,7 +72,7 @@ def _program(regex):
 
 # --- words --------------------------------------------------------------------------------------
 
-def _words(fm):
+def words(fm):
     text = f"{fm.get('rule') or ''} {fm.get('target') or ''}".lower()
     words = set()
     for w in re.findall(r"[a-z0-9]+", text):
@@ -85,28 +85,28 @@ def _words(fm):
 def shared_words(a, b):
     """The content words two rules have in common, if that is enough to make them a possible conflict: two
     words, or one word that is at least half of the shorter rule."""
-    wa, wb = _words(a), _words(b)
+    wa, wb = words(a), words(b)
     common = wa & wb
     if len(common) >= 2 or (common and len(common) / min(len(wa), len(wb)) >= 0.5):
         return sorted(common)
     return []
 
 
-def _norm(text):
+def norm(text):
     return re.sub(r"[\s.!]+$", "", " ".join((text or "").split()).casefold())
 
 
 def _target(fm):
-    return _norm(fm.get("target"))
+    return norm(fm.get("target"))
 
 
 # --- the search ---------------------------------------------------------------------------------
 
 def duplicate_of(active, new):
     """The (path, lesson) among `active` with the same rule in the same scope as `new`, or None."""
-    rule = _norm(new.get("rule"))
+    rule = norm(new.get("rule"))
     for path, fm in active:
-        if _norm(fm.get("rule")) == rule and same_scope(fm, new):
+        if norm(fm.get("rule")) == rule and same_scope(fm, new):
             return path, fm
     return None
 

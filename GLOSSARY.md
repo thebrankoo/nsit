@@ -16,6 +16,10 @@ _Avoid_: lesson (for the sentence itself), policy
 A line in `CLAUDE.md` or `.claude/rules/` that the plugin did not write as a lesson.
 _Avoid_: rule, lesson
 
+**Instruction fix**:
+The in-place edit of an instruction line that a lesson contradicts, that names a path that moved, or that repeats another line (`nsit fix-instructions` finds them, Claude edits, the person approves). A lesson is never appended to an instruction file.
+_Avoid_: sync, export
+
 **Draft**:
 A remark flagged as a likely lesson (by a phrase pattern or the judge) that was never completed into one.
 _Avoid_: pending lesson, candidate

@@ -85,6 +85,10 @@ Read the list, decide, and run the same command again with exactly one of these 
 Saying the same thing again is not a conflict: the same rule in the same scope just updates the existing lesson.
 
 
+## When `CLAUDE.md` or `.claude/rules/` says the opposite
+
+Lessons live only in `.claude/nsit/`: never add one to `CLAUDE.md` or `.claude/rules/`. If `nsit add` ends with "This instruction line may contradict the new lesson", fix that line in place as the `fix-instructions` skill says (Edit tool, the person approves it).
+
 ## Examples
 
 The person: "keep money as integer cents everywhere, floats bit us in invoices. now add a discount() helper"
