@@ -9,7 +9,7 @@ import json
 import os
 import shlex
 
-from . import drafts, ending, enforce, failures, patterns
+from . import drafts, ending, enforce, failures, judge, patterns
 from . import lesson as lessonfmt
 from . import redact, render, scope
 from .approve import is_exact_nsit
@@ -25,7 +25,7 @@ def main(stdin, stdout):
         payload = json.loads(stdin.read())
     except ValueError:
         return
-    if not isinstance(payload, dict):
+    if not isinstance(payload, dict) or os.environ.get("NSIT_JUDGING"):  # a judge's own `claude -p` is not a session
         return
     handler = HANDLERS.get(payload.get("hook_event_name"))
     root = root_for_hook(payload)
@@ -70,7 +70,9 @@ def _inject(event, kind, payload, store, matches):
 def session_start(payload, store):
     # Compaction happens mid-session: keep the current turn so a lesson recorded right after it still gets
     # the person's words. Every other session start clears .state/ completely.
-    keep = ("turn.json",) if payload.get("source") == "compact" else ()
+    keep = ()
+    if payload.get("source") == "compact":
+        keep = ("turn.json", *(f.name for f in judge.verdict_files(store)))
     drafts.flush(store)  # a flagged remark whose turn never reached Stop must not die with .state/
     store.clear_state(keep=keep)
     _put_cli_on_path()
@@ -105,6 +107,7 @@ def user_prompt_submit(payload, store):
     if not isinstance(prompt, str):
         return None
     drafts.flush(store)  # the previous turn, if it ended without a lesson or a skip (an interrupt, say)
+    judge.forget_other_turns(store, payload.get("prompt_id"))  # after the flush: it reads that turn's verdict
     matched = patterns.flag(prompt)
     turn = {"session_id": payload.get("session_id"), "prompt_id": payload.get("prompt_id"),
             "prompt": prompt, "time": now(), "flagged": matched, "confident": patterns.is_confident(matched),
@@ -113,6 +116,7 @@ def user_prompt_submit(payload, store):
         store.write_turn(turn)
     except redact.SecretRefused:  # keep who and when, never a prompt that can't be made safe
         store.write_turn({**turn, "prompt": ""})
+    judge.start(store, payload.get("prompt_id"), prompt)  # detached: nothing here waits for it
     out = _inject("UserPromptSubmit", "tasks", payload, store,
                   lambda fm: scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt))
     again = _repeated_corrections(store, prompt, matched)
@@ -141,10 +145,12 @@ def _repeated_corrections(store, prompt, matched):
 
 
 def stop(payload, store):
-    """Claude finished its reply. If the person's message was flagged and nothing was recorded or skipped, send
-    Claude back once; if it still isn't, keep the remark as a draft."""
+    """Claude finished its reply. If nothing was recorded or skipped and the person's message looks like a lesson
+    (the background judge said so, or a high-precision phrase pattern matched), send Claude back once; if it still
+    isn't, keep the remark as a draft. A message only a weak pattern flagged, with no verdict yet, is not sent
+    back (ADR 0004): it is kept as a draft if the turn ends unrecorded."""
     turn = store.read_turn()
-    if not turn or not turn.get("flagged") or turn.get("recorded"):
+    if not turn or turn.get("recorded") or not judge.is_likely_lesson(store, turn):
         return None
     prompt_id = payload.get("prompt_id")
     if prompt_id and turn.get("prompt_id") and prompt_id != turn["prompt_id"]:
@@ -153,6 +159,8 @@ def stop(payload, store):
         return None  # already kept as a draft (PreCompact did it mid-turn): don't send Claude back as well
     if payload.get("stop_hook_active") is True or turn.get("blocked"):
         drafts.flush(store)
+        return None
+    if not judge.is_confirmed(store, turn):
         return None
     store.update_turn(blocked=True)
     return {"decision": "block", "reason": render.SEND_BACK}

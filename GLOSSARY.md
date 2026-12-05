@@ -17,15 +17,23 @@ A line in `CLAUDE.md` or `.claude/rules/` that the plugin did not write as a les
 _Avoid_: rule, lesson
 
 **Draft**:
-A remark flagged as a likely lesson that was never completed into one.
+A remark flagged as a likely lesson (by a phrase pattern or the judge) that was never completed into one.
 _Avoid_: pending lesson, candidate
 
 **Nudge**:
 The note Claude gets in the same turn when a message looks like a lesson, asking it to record the lesson or to skip. A failed command that may be worth a lesson gets a note too, asking only to record it (there is nothing to skip: ignoring it is enough).
 _Avoid_: reminder (that is a mode)
 
+**Judge**:
+The small model (Haiku, through `claude -p`) that reads each redacted message in the background and answers whether it holds a lesson. It never delays a message and never records anything.
+_Avoid_: classifier, reviewer
+
+**Verdict**:
+The judge's one-word answer for one message, `LESSON` or `NONE`, kept by prompt_id in the gitignored state. No verdict (slow, failed, off) means the high-precision patterns decide alone.
+_Avoid_: result, score
+
 **Send-back**:
-The one time per turn the plugin stops Claude from finishing because a flagged message got neither a lesson nor a skip.
+The one time per turn the plugin stops Claude from finishing because a message got neither a lesson nor a skip, and the judge said it holds a lesson or a high-precision pattern matched. A message only a weak pattern flagged is not sent back.
 _Avoid_: retry, loop
 
 **Skip**:
