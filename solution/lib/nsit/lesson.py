@@ -17,7 +17,13 @@ SCOPE_LISTS = ("paths", "commands", "tasks")
 TASK_KEYWORDS = (2, 5)  # a task scope is 2 to 5 lowercase single words
 MODE_ORDER = {"block": 0, "gate": 1, "remind": 2}  # most enforced first
 POLARITIES = ("forbid", "require")
-NEVER = re.compile(r"\b(never|must not|mustn'?t|must never)\b", re.I)  # wording that makes a rule hard
+NEVER = re.compile(r"\b(never(?!\s+mind\b)|must not|mustn'?t)", re.I)  # wording that makes a rule hard
+# A rule that says to leave the files alone, as opposed to "never use floats in them".
+FREEZE = re.compile(
+    r"\b(?:never|not|don'?t|mustn'?t)\s+(?:to\s+)?(?:edit|change|touch|modify|write|add|delete|remove|rename|"
+    r"commit|alter|update|create)\b"
+    r"|\bleave\b.{0,60}\balone\b|\boff.?limits\b|\bfrozen\b|\bfreeze\b|\buntouched\b|\bhands off\b"
+    r"|\bread.?only\b|\bno (?:edits|changes)\b", re.I)
 ESCALATE_AFTER = 2  # violations after which a lesson that keeps being broken moves up a mode
 UNTIL_KINDS = {"branch_merged", "date", "path_exists", "path_missing", "text"}
 
@@ -74,11 +80,19 @@ def is_always_on(fm):
     return not ((is_failure(fm) or fm.get("evidence")) and scope.get("commands"))
 
 
+def is_freeze(fm):
+    """True if the rule says to leave the files alone ("Do not change files in src/legacy/")."""
+    return bool(FREEZE.search(fm.get("rule") or ""))
+
+
 def checkable(fm):
-    """True if the plugin can tell from an action whether it breaks the lesson: the lesson names a path or a
-    command regex, or a target with a polarity. Only such a lesson is ever blocked; any other caps at gate."""
+    """True if the plugin can tell from an action whether it breaks the lesson: the lesson names a command
+    regex, or a target with a polarity, or paths and the rule is to leave them alone (a rule like "never use
+    floats in src/billing/" is about what is written there: it needs a target). Only such a lesson is ever
+    blocked; any other caps at gate."""
     scope = fm.get("scope") or {}
-    return bool(scope.get("paths") or scope.get("commands") or (fm.get("target") and fm.get("polarity")))
+    return bool(scope.get("commands") or (fm.get("target") and fm.get("polarity"))
+                or (scope.get("paths") and is_freeze(fm)))
 
 
 def states_never(rule, words):
@@ -143,7 +157,7 @@ def from_input(data, turn, lesson_id, time, failure=None):
         "polarity": polarity,
         "evidence": evidence,
     }
-    if states_never(rule, f'{source["words"]} {fm["source"].get("words")}'):
+    if states_never(rule, source["words"]):
         fm["mode"] = hardest_mode(fm)
     return fm
 

@@ -8,62 +8,52 @@ The plugin only judges what it can check, so a violation is never a guess:
   - a message that says the lesson again, or complains that it was not followed, breaks it too.
 A lesson with only a task or an always-on scope, and no target, is never broken by an action.
 
-Target and polarity: `target` is a literal text. `forbid`: the action's new text must not contain it. `require`:
-the new text must contain it. A require is only judged on a whole file (a Write) or a command, since an edit
-shows a fragment.
+Target and polarity: `target` is a literal text. `forbid`: the change or command must not bring it in (a target
+an edit keeps as context is not brought in). `require`: the new text must contain it, judged on a whole file
+(a Write) or a command only, since an edit shows a fragment.
 """
 import re
 
 from . import lesson as lessonfmt
-from . import patterns, scope
+from . import scope
 
-# What an edit writes, per tool.
-def new_text(tool, tool_input):
-    """The text a file change puts in, or None if the tool is not a file change."""
+
+def changes(tool, tool_input):
+    """The (old text, new text) pairs a file change makes, or None if the tool is not a file change. A Write has
+    no old text."""
     if not isinstance(tool_input, dict):
         return None
     if tool == "Edit":
-        parts = [tool_input.get("new_string")]
-    elif tool == "Write":
-        parts = [tool_input.get("content")]
+        edits = [tool_input]
     elif tool == "MultiEdit":
-        edits = tool_input.get("edits")
-        parts = [e.get("new_string") for e in edits if isinstance(e, dict)] if isinstance(edits, list) else []
-    elif tool == "NotebookEdit":
-        parts = [tool_input.get("new_source")]
+        edits = [e for e in tool_input["edits"] if isinstance(e, dict)] if isinstance(tool_input.get("edits"), list) else []
+    elif tool in ("Write", "NotebookEdit"):
+        whole = tool_input.get("content" if tool == "Write" else "new_source")
+        return [("", whole)] if isinstance(whole, str) else []
     else:
         return None
-    return "\n".join(p for p in parts if isinstance(p, str))
-
-
-# A rule that says to leave the files alone, as opposed to "never use floats in them".
-FREEZE = re.compile(
-    r"\b(?:never|not|don'?t|mustn'?t)\s+(?:to\s+)?(?:edit|change|touch|modify|write|add|delete|remove|rename|"
-    r"commit|alter|update|create)\b"
-    r"|\bleave\b.{0,60}\balone\b|\boff.?limits\b|\bfrozen\b|\bfreeze\b|\buntouched\b|\bhands off\b"
-    r"|\bread.?only\b|\bno (?:edits|changes)\b", re.I)
-
-
-def is_freeze(fm):
-    words = (fm.get("source") or {}).get("words") or ""
-    return bool(FREEZE.search(f"{fm.get('rule') or ''} {words}"))
+    return [(e["old_string"] if isinstance(e.get("old_string"), str) else "", e["new_string"])
+            for e in edits if isinstance(e.get("new_string"), str)]
 
 
 def _lists(fm):
+    """The lesson's (path globs, command regexes)."""
     sc = fm.get("scope") or {}
     return sc.get("paths") or [], sc.get("commands") or []
 
 
-def _breaks_target(fm, text, whole):
-    """Whether `text` breaks the lesson's target rule; False when the rule can't be judged on this text."""
-    target, polarity = fm.get("target"), fm.get("polarity")
-    if polarity == "forbid":
-        return target in text
-    return whole and target not in text
+def _breaks_target(fm, pairs, whole):
+    """Whether the (old, new) text pairs break the lesson's target rule; False when the rule can't be judged on
+    them. A forbidden target must be brought in by the change: one already there is not."""
+    target = fm.get("target")
+    if fm.get("polarity") == "forbid":
+        return any(new.count(target) > old.count(target) for old, new in pairs)
+    return whole and any(target not in new for _, new in pairs)
 
 
-def edit_violates(fm, tool, text, rel):
-    """True if changing the project-relative file `rel` to include `text` goes against the lesson."""
+def edit_violates(fm, tool, pairs, rel):
+    """True if making the changes `pairs` ((old, new) texts) to the project-relative file `rel` goes against the
+    lesson."""
     paths, commands = _lists(fm)
     if paths:
         if not scope.path_in_scope(rel, paths):
@@ -71,8 +61,8 @@ def edit_violates(fm, tool, text, rel):
     elif commands:
         return False  # a command lesson says nothing about files
     if fm.get("target") and fm.get("polarity"):
-        return _breaks_target(fm, text, whole=tool == "Write")
-    return bool(paths) and is_freeze(fm)
+        return _breaks_target(fm, pairs, whole=tool == "Write")
+    return bool(paths) and lessonfmt.is_freeze(fm)
 
 
 def command_violates(fm, command):
@@ -84,20 +74,22 @@ def command_violates(fm, command):
     elif paths:
         return False  # a path lesson says nothing about commands
     if fm.get("target") and fm.get("polarity"):
-        return _breaks_target(fm, command, whole=True)
-    return bool(commands)
+        return _breaks_target(fm, [("", command)], whole=True)
+    worked = (fm.get("evidence") or {}).get("worked")  # a lesson learned from a failure knows what works
+    return bool(commands) and " ".join(command.split()) != " ".join((worked or "").split())
 
 
 def violated_by_edit(store, lessons, tool, tool_input, cwd):
     """Of `lessons` (path, frontmatter pairs), those the file change breaks."""
     rel = scope.edit_target(tool, tool_input, cwd, store.root)
-    text = new_text(tool, tool_input)
-    if rel is None or text is None:
+    pairs = changes(tool, tool_input)
+    if rel is None or pairs is None:
         return []
-    return [(p, fm) for p, fm in lessons if edit_violates(fm, tool, text, rel)]
+    return [(p, fm) for p, fm in lessons if edit_violates(fm, tool, pairs, rel)]
 
 
 def violated_by_command(lessons, command):
+    """Of `lessons` (path, frontmatter pairs), those the Bash `command` breaks."""
     return [(p, fm) for p, fm in lessons if command_violates(fm, command)]
 
 
@@ -122,14 +114,16 @@ def _words(text):
     return out
 
 
-def repeats(fm, prompt, matched):
-    """True if the person's message says lesson `fm` again. `matched` is the names of the phrase patterns that
-    matched the message. A message that is only a complaint ("I told you") needs to share two words with the
-    lesson; one that is not needs to say most of what the person said the first time."""
+def repeat_score(fm, prompt, matched):
+    """How much the person's message says lesson `fm` again: the number of words it shares with the lesson, or 0
+    if it does not repeat it. `matched` is the names of the phrase patterns that matched the message. A message
+    that is only a complaint ("I told you") needs to share two words with the lesson; one that is not needs to
+    say most of what the person said the first time."""
     prompt_words = _words(prompt)
     said = (fm.get("source") or {}).get("words") if (fm.get("source") or {}).get("by") == "user" else ""
     own = _words(said) or _words(fm.get("rule"))
     shared = prompt_words & (own | _words(fm.get("rule")))
     if REPEAT_MARKERS & set(matched):
-        return len(shared) >= MARKED_SHARED
-    return len(prompt_words & own) >= UNMARKED_SHARED and len(prompt_words & own) / len(own) >= UNMARKED_SHARE
+        return len(shared) if len(shared) >= MARKED_SHARED else 0
+    said_again = prompt_words & own
+    return len(said_again) if len(said_again) >= UNMARKED_SHARED and len(said_again) / len(own) >= UNMARKED_SHARE else 0

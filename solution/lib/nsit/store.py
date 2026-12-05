@@ -220,10 +220,11 @@ class Store:
                     and lessonfmt.MODE_ORDER.get(target, 2) < lessonfmt.mode_rank(fm)):
                 fm["mode"] = target
             try:
-                self.write_lesson(fm, path)
+                _, fm = self.write_lesson(fm, path)  # the lesson as kept: free text redacted
+                seen = _clip(redact.redact(what), 120)  # redact before cutting, so a secret keeps its shape
             except redact.SecretRefused:
                 return None
-            self.append_log({"action": "violation", "id": lesson_id, "how": how, "what": _clip(what, 120),
+            self.append_log({"action": "violation", "id": lesson_id, "how": how, "what": seen,
                              "violations": count})
             if fm["mode"] != before:
                 self.append_log({"action": "escalate", "id": lesson_id, "from": before, "to": fm["mode"],

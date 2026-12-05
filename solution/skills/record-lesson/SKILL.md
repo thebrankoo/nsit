@@ -55,7 +55,7 @@ Fields:
 ### Enforcement
 
 - A rule that keeps getting broken is enforced harder: the plugin counts every action that breaks it (a command that matches its `scope.commands`, an edit to a file under its `scope.paths` when the rule is to leave them alone or its target is broken) and every time the person says it again. At the second violation the lesson moves to **block**: the action is refused every time, not once.
-- A rule the person states with "never" or "must not" starts in block when its scope names paths or commands, or it has a target and polarity. Otherwise it starts in gate: the plugin only blocks what it can check. So give such a rule a `paths` or `commands` scope when it has one.
+- A rule the person states with "never" or "must not" starts in block when the plugin can check it: its `scope.commands` names the command it is about (an action matching it counts as breaking it, so for "use X, not Y" scope the regex to Y), or it has a target and polarity, or its `scope.paths` name files to leave alone ("do not change files in ..."). Otherwise it starts in gate: the plugin only blocks what it can check.
 - If the person says something again that a lesson already holds, the plugin tells you which lesson. Follow it, and don't record it a second time (`nsit skip --reason "already a lesson"`).
 - When an action is refused as breaking a block lesson, don't retry it or look for a way around: do it the way the lesson says, or tell the person what stops you.
 

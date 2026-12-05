@@ -1,6 +1,4 @@
 """Issue #8: count violations, escalate, and block a rule that keeps getting broken."""
-import json
-import unittest
 from concurrent.futures import ThreadPoolExecutor
 
 from harness import PluginTest, Session, lesson
@@ -64,6 +62,21 @@ class StartingMode(Base):
         self.add({**FREEZE, "rule": "Never use parseFloat for money.", "scope": {"always": True},
                   "target": "parseFloat", "polarity": "forbid"})
         self.assertEqual(self.mode(), "block")
+
+    def test_a_never_rule_about_what_is_written_in_a_folder_is_not_checkable_by_the_folder(self):
+        r = self.add({**CONVENTION, "rule": "Never use floats for money in billing code."})
+        self.assertEqual(self.mode(), "gate")
+        self.assertIn("gate", r.out)
+        self.s.post_edit("src/billing/fees.js")
+        self.s.post_edit("src/billing/fees.js")
+        self.assertEqual((self.mode(), self.violations()), ("gate", 0))
+
+    def test_never_mind_is_not_never(self):
+        self.add({**FREEZE, "source": {"by": "user", "words": "never mind the tests, leave pricing alone"}})
+        self.assertEqual(self.mode(), "remind")
+
+    def test_the_message_confirms_what_the_mode_means(self):
+        self.assertIn("refused every time", self.add({**FREEZE, "rule": "Never change files in src/legacy/."}).out)
 
     def test_a_lesson_without_never_wording_starts_in_remind(self):
         self.add(FREEZE)
@@ -163,6 +176,14 @@ class Targets(Base):
         self.s.post_edit("src/billing/fees.js", new_string="const a = toCents(x)")
         self.assertEqual(self.violations(), 1)
 
+    def test_a_target_the_edit_only_keeps_as_context_is_not_brought_in(self):
+        self.add(self.FLOATS)
+        self.s.post_edit("src/billing/fees.js", old_string="a = parseFloat(x)", new_string="b = parseFloat(x)")
+        self.assertEqual(self.violations(), 0)
+        self.s.post_edit("src/billing/fees.js", old_string="a = parseFloat(x)",
+                         new_string="b = parseFloat(x) + parseFloat(y)")
+        self.assertEqual(self.violations(), 1)
+
     def test_a_block_lesson_refuses_the_edit_that_brings_the_target_in_and_only_that_one(self):
         self.add(self.FLOATS)
         self.project.set_mode("L-0001", "block")
@@ -220,6 +241,16 @@ class Commands(Base):
         self.assertEqual((self.mode(), self.violations()), ("block", 2))
         self.assertEqual(decision(self.s.pre_bash("npm install c"))[0], "deny")
 
+    def test_the_command_that_works_is_no_violation_of_a_lesson_learned_from_its_failure(self):
+        self.s.bash_failed("make test", error="make: *** No rule to make target 'test'")
+        self.assertIn("F-0001", self.s.bash_ok("make test -j4").context())
+        self.add({"rule": "Run the tests with make test -j4.", "why": "Plain make test hangs.",
+                  "source": {"by": "failure"}, "scope": {"commands": ["^make test"]}, "from_failure": "F-0001"})
+        self.s.bash_ok("make test -j4")
+        self.assertEqual(self.violations(), 0)
+        self.s.bash_ok("make test")
+        self.assertEqual(self.violations(), 1)
+
     def test_a_command_that_matches_no_lesson_counts_nothing(self):
         self.add(NO_NPM)
         self.s.bash_ok("pnpm add a")
@@ -228,7 +259,8 @@ class Commands(Base):
 
 
 class RepeatedCorrections(Base):
-    MONEY = lesson(rule="Keep money amounts as integer cents.", scope={"paths": ["src/billing/**"]})
+    MONEY = lesson(rule="Keep money amounts as integer cents.", scope={"paths": ["src/billing/**"]},
+                   target="parseFloat", polarity="forbid")
 
     def test_a_repeated_correction_counts_as_a_violation(self):
         self.add(self.MONEY)
@@ -263,6 +295,13 @@ class RepeatedCorrections(Base):
         self.s.say("fix the failing tests again please")
         self.s.say("add a discount() helper for invoices")
         self.assertEqual(self.violations(), 0)
+
+    def test_a_message_counts_against_the_lesson_it_repeats_and_no_other(self):
+        self.add(self.MONEY)
+        self.add(lesson(rule="Use pnpm to install packages.", source={"by": "user", "words": "use pnpm to install"},
+                        scope={"commands": ["^npm install"]}))
+        self.s.say("I told you already, keep money as integer cents")
+        self.assertEqual((self.violations("L-0001"), self.violations("L-0002")), (1, 0))
 
     def test_the_message_that_states_a_lesson_does_not_count_against_it(self):
         self.s.say("keep money as integer cents, floats bit us")

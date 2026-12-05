@@ -84,6 +84,13 @@ _Avoid_: gate (that refuses once)
 An action or repeated correction that goes against an active lesson. The number is kept on the lesson (`violations`) and each one is logged.
 _Avoid_: breach, miss
 
+**Checkable**:
+Said of a lesson the plugin can judge an action against: it names a command regex, or has a target with a polarity, or names paths and says to leave them alone. Only a checkable lesson is ever blocked; any other caps at gate.
+
+**Repeated correction**:
+A message of the person that says again what an active lesson already holds. It counts as a violation of that lesson.
+_Avoid_: repeat (for the lesson itself)
+
 **Escalation**:
 A lesson broken a second time moving up to block, or to gate when the plugin can't check it. Logged.
 _Avoid_: promotion

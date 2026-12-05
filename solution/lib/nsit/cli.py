@@ -97,8 +97,8 @@ def add(store, args, stdin, stdout, stderr):
     hard = {"block": " In block mode: an action that breaks it is refused every time.",
             "gate": " In gate mode: the first action in its scope is refused until it has been seen."}
     if fm["mode"] == "gate" and lessonfmt.states_never(fm["rule"], fm["source"].get("words")):
-        hard["gate"] += (" It stays at gate because the plugin can't check an action against it: scope it to paths "
-                         "or commands, or give a target and polarity, to have it blocked.")
+        hard["gate"] += (" It stays at gate because the plugin can't check an action against it: it is blocked only "
+                         "with a command scope, a target and polarity, or paths and a rule to leave them alone.")
     stdout.write(f"Recorded {fm['id']}: {fm['rule']} ({where}).{hard.get(fm['mode'], '')} "
                  f"File: {path.relative_to(store.root)}\n")
     return 0

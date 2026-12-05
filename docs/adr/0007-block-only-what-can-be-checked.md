@@ -2,12 +2,12 @@
 
 A lesson carries `violations`, an integer. It goes up when an action goes against the lesson and when the person says it again. At 2 a lesson that is not already in block moves up: to block if the plugin can check an action against it, otherwise to gate. Each violation and each escalation is a line in `log.jsonl`, so the reason a lesson escalated can be read back.
 
-**Checkable** means the lesson names a path, a command regex, or a `target` with a `polarity`. Only a checkable lesson is ever blocked; a rule the plugin can't judge is shown (gate) but never refused on a guess. A rule stated with "never" or "must not" starts in block when it is checkable, in gate when it is not.
+**Checkable** means the lesson names a command regex, a `target` with a `polarity`, or paths with a rule to leave them alone ("do not change", "leave it alone", "frozen", "read-only", read from the rule only). Only a checkable lesson is ever blocked; a rule the plugin can't judge is shown (gate) but never refused on a guess. A rule stated with "never" or "must not" starts in block when it is checkable, in gate when it is not.
 
 **What breaks a lesson**, judged on the action only (never on Claude's intent):
 
 - a Bash command matching the lesson's command regex (a lesson with a target also needs the target rule broken in the command);
-- a file change under the lesson's path scope when the lesson has a target and the change breaks it, or when it has no target and the rule says to leave the files alone ("do not change", "leave it alone", "frozen", "read-only"). A rule like "never use floats in `src/billing/`" is in block mode but has no path-only breach: only its target can be broken. Without that, every edit in the folder would be a violation;
+- a file change under the lesson's path scope when the lesson has a target and the change breaks it, or when it has no target and the rule says to leave the files alone ("do not change", "leave it alone", "frozen", "read-only"). A rule like "never use floats in `src/billing/`" is not checkable by path alone, so it starts in gate: only a target can be broken there. Without that, every edit in the folder would be a violation. A command that is the known fix of a lesson learned from a failure (`evidence.worked`) is never a violation of it;
 - a lesson with no path or command scope but a target: any file change or command that breaks the target;
 - `forbid`: the new text (an edit's `new_string`, a Write's `content`, a command) contains the target. `require`: it must contain it, judged on a whole-file Write or a command only, since an edit shows a fragment.
 

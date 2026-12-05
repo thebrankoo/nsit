@@ -129,19 +129,12 @@ def user_prompt_submit(payload, store):
     return out
 
 
-MAX_REPEATED = 3  # lessons counted for one message
-
-
 def _repeated_corrections(store, prompt, matched):
-    """The person says again what active lessons already hold: count it as a violation of each (at most
-    MAX_REPEATED). Returns (lesson now, escalated) pairs."""
-    hits = [(p, fm) for p, fm in _ranked(store, lambda fm: enforce.repeats(fm, prompt, matched))][:MAX_REPEATED]
-    out = []
-    for _, fm in hits:
-        counted = store.record_violation(fm["id"], "correction", prompt)
-        if counted:
-            out.append((counted[0], counted[0].get("mode") != counted[1]))
-    return out
+    """The person says again what active lessons already hold: count it as a violation of each (the one it
+    repeats most: a message about one thing must not push other lessons up). Returns (lesson now, escalated) pairs."""
+    scored = [(enforce.repeat_score(fm, prompt, matched), p, fm) for p, fm in _ranked(store, lambda fm: True)]
+    best = max((item for item in scored if item[0]), key=lambda item: item[0], default=None)
+    return _count(store, [(best[1], best[2])], "correction", prompt) if best else []
 
 
 def stop(payload, store):
@@ -170,7 +163,8 @@ def pre_compact(payload, store):
 
 
 def post_tool_use(payload, store):
-    """After Claude reads or searches a path, bring up the lessons for that path. Context added here reaches
+    """After a file change or a Bash command, count the lessons it breaks (see _violations). After Claude reads
+    or searches a path, bring up the lessons for that path. Context added here reaches
     Claude before its next tool call, so it can shape the edit that follows (the gate, #7, covers a first edit
     made without reading). After a Bash command that worked, notice when it is another way of doing what an
     earlier command of the session failed at."""
@@ -185,6 +179,17 @@ def post_tool_use(payload, store):
     rel, folder = hit
     return _inject("PostToolUse", "paths", payload, store,
                    lambda fm: scope.path_in_scope(rel, (fm.get("scope") or {}).get("paths") or [], folder))
+
+
+def _count(store, broken, how, what):
+    """Count one violation for each of the (path, lesson) pairs `broken`. Returns (lesson now, whether it
+    moved up a mode) for each that was counted."""
+    out = []
+    for _, fm in broken:
+        counted = store.record_violation(fm["id"], how, what)
+        if counted:
+            out.append((counted[0], counted[0].get("mode") != counted[1]))
+    return out
 
 
 def _joined(event, *outs):
@@ -206,11 +211,7 @@ def _violations(payload, store):
     else:
         broken = enforce.violated_by_edit(store, live, tool, tool_input, payload.get("cwd"))
         how, what = "edit", f"{tool} {scope.edit_target(tool, tool_input, payload.get('cwd'), store.root)}"
-    notes = []
-    for _, fm in broken:
-        counted = store.record_violation(fm["id"], how, what)
-        if counted:
-            notes.append(render.violation(counted[0], counted[0].get("mode") != counted[1]))
+    notes = [render.violation(fm, escalated) for fm, escalated in _count(store, broken, how, what)]
     return _context("PostToolUse", "\n".join(notes)) if notes else None
 
 
@@ -271,23 +272,25 @@ def pre_tool_use(payload, store):
     return _block(tool, payload, store) or _gate(tool, payload, store)
 
 
+def _in_block(store):
+    """The active lessons in block mode."""
+    return _ranked(store, lambda fm: fm.get("mode") == "block")
+
+
 def _block(tool, payload, store):
     """Refuse, every time, a file change that breaks a block-mode lesson."""
-    broken = enforce.violated_by_edit(store, _ranked(store, lambda fm: fm.get("mode") == "block"), tool,
-                                      payload.get("tool_input"), payload.get("cwd"))
-    return _deny(render.blocked(_safe(store, broken))) if broken else None
+    broken = enforce.violated_by_edit(store, _in_block(store), tool, payload.get("tool_input"), payload.get("cwd"))
+    return _deny(render.blocked(_scrubbed(store, broken))) if broken else None
 
 
 def _block_command(payload, store):
     """Refuse, every time, a Bash command that breaks a block-mode lesson."""
     command = _command_of(payload)
-    if command is None:
-        return None
-    broken = enforce.violated_by_command(_ranked(store, lambda fm: fm.get("mode") == "block"), command)
-    return _deny(render.blocked(_safe(store, broken), command=True)) if broken else None
+    broken = enforce.violated_by_command(_in_block(store), command) if command else []
+    return _deny(render.blocked(_scrubbed(store, broken), command=True)) if broken else None
 
 
-def _safe(store, lessons):
+def _scrubbed(store, lessons):
     """The lessons cleaned of secrets; one that can't be made safe is still refused on, but not shown."""
     out = []
     for path, fm in lessons:
