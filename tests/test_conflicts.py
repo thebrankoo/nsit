@@ -225,6 +225,15 @@ class Conflicts(PluginTest):
         r = self.add(lesson(rule="Keep money as integer cents.", why="floats", scope={"paths": ["src/api/**"]}))
         self.assertEqual(r.code, 0, r)
 
+    def test_a_root_anchored_name_and_the_bare_name_are_different_scopes_that_overlap(self):
+        self.record(rule="Keep the scripts sorted.", why="diffs stay small", scope={"paths": ["/package.json"]})
+        # no shared words: only the very same scope would make it a candidate
+        r = self.add(lesson(rule="Pin every dependency.", why="reproducible builds", scope={"paths": ["package.json"]}))
+        self.assertEqual(r.code, 0, r)
+        # shared words: the scopes overlap, so it is a possible conflict
+        r = self.add(lesson(rule="Keep the scripts unsorted.", why="grouped by task", scope={"paths": ["package.json"]}))
+        self.assert_refused(r, "L-0001")
+
     def test_an_always_on_lesson_overlaps_every_scope(self):
         self.record(rule="Use pnpm to install packages.", why="lockfile", scope={"always": True},
                     target="package-manager", polarity="require")

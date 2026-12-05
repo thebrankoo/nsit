@@ -163,24 +163,31 @@ def is_path(text):
 # --- lessons ----------------------------------------------------------------------------------------------
 
 def named_paths(fm):
-    """The paths a lesson names: its anchors and the folder each of its path globs starts in."""
+    """The paths a lesson names: its anchors and the folder each of its path globs starts in. A glob that
+    matches by name in any folder (`fees.js`, `*.sql`) names no one path, so it is left out."""
     out = []
     for anchor in fm.get("anchors") or []:
         if isinstance(anchor, str):
             out.append(scopes.clean(anchor).rstrip("/"))
     for glob in (fm.get("scope") or {}).get("paths") or []:
-        if isinstance(glob, str):
+        if isinstance(glob, str) and not scopes.any_folder(glob):
             out.append(scopes.literal_dir(glob).rstrip("/"))
     return [p for p in dict.fromkeys(out) if p and is_inside(p) and not re.search(r"[\s<>|;&$()=]|://", p)][:MAX_PATHS]
 
 
 def _repointed(fm, moves):
-    """The lesson with its anchors and path globs moved to `moves` ({old: new})."""
+    """The lesson with its anchors and path globs moved to `moves` ({old: new}). A glob that matches in any
+    folder is not moved; one tied to the root keeps its leading / (`/fees.js` -> `/lib/fees.js`)."""
     def move(path, base):
         for old, new in moves.items():
             if base and (base == old or base.startswith(old + "/")):
                 return _rewrite(base, old, new) + path[len(base):]
         return path
+
+    def move_glob(glob):
+        if not isinstance(glob, str) or scopes.any_folder(glob):
+            return glob
+        return ("/" if scopes.is_rooted(glob) else "") + move(scopes.clean(glob), scopes.literal_dir(glob).rstrip("/"))
 
     out = dict(fm)
     for key in ("rule", "why"):  # the sentence names the path too, and Claude is shown it
@@ -190,8 +197,7 @@ def _repointed(fm, moves):
                       for a in fm.get("anchors") or []]
     paths = (fm.get("scope") or {}).get("paths")
     if paths:
-        out["scope"] = {**fm["scope"], "paths": [
-            move(scopes.clean(g), scopes.literal_dir(g).rstrip("/")) if isinstance(g, str) else g for g in paths]}
+        out["scope"] = {**fm["scope"], "paths": [move_glob(g) for g in paths]}
     return out
 
 

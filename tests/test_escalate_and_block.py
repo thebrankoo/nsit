@@ -71,6 +71,14 @@ class StartingMode(Base):
         self.s.post_edit("src/billing/fees.js")
         self.assertEqual((self.mode(), self.violations()), ("gate", 0))
 
+    def test_a_block_lesson_about_a_bare_file_name_refuses_the_file_in_a_subfolder(self):
+        self.add({**FREEZE, "rule": "Never change package.json.", "scope": {"paths": ["package.json"]},
+                  "source": {"by": "user", "words": "never change package.json"}})
+        self.assertEqual(self.mode(), "block")
+        what, reason = decision(self.s.pre_edit("web/package.json"))
+        self.assertEqual(what, "deny")
+        self.assertIn("L-0001", reason)
+
     def test_never_mind_is_not_never(self):
         self.add({**FREEZE, "source": {"by": "user", "words": "never mind the tests, leave pricing alone"}})
         self.assertEqual(self.mode(), "remind")

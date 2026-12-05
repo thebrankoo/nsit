@@ -89,6 +89,17 @@ class PathScope(ScopedLessonTest):
             ("src/billing", "src/billing2/fees.js", False),
             ("src/{a,b}/x.js", "src/b/x.js", True),
             ("src/?.js", "src/ab.js", False),
+            ("package.json", "package.json", True),          # a bare name matches in any folder, like .gitignore
+            ("package.json", "web/package.json", True),
+            ("package.json", "web/mypackage.json", False),
+            ("package.json", "web/package.json.bak", False),
+            ("/package.json", "package.json", True),         # a leading / or ./ ties it to the project root
+            ("/package.json", "web/package.json", False),
+            ("./package.json", "package.json", True),
+            ("./package.json", "web/package.json", False),
+            ("migrations", "db/migrations/001.sql", True),   # a bare folder name too, with all inside it
+            ("migrations/", "db/migrations/001.sql", True),
+            ("src/billing", "lib/src/billing/x.js", False),  # a slash in the middle ties it to the root
         ]
         for pattern, rel, expected in cases:
             with self.subTest(pattern=pattern, rel=rel):
