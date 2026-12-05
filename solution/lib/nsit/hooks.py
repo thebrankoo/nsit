@@ -9,6 +9,7 @@ import json
 import os
 import shlex
 
+from . import drafts, patterns
 from . import lesson as lessonfmt
 from . import redact, render, scope
 from .approve import is_exact_nsit
@@ -30,7 +31,9 @@ def main(stdin, stdout):
     if handler is None or root is None:
         return
     out = handler(payload, Store(root))
-    if out:
+    if isinstance(out, str):  # PreCompact: plain text is the instruction itself
+        stdout.write(out)
+    elif out:
         stdout.write(json.dumps(out))
 
 
@@ -58,6 +61,7 @@ def session_start(payload, store):
     # Compaction happens mid-session: keep the current turn so a lesson recorded right after it still gets
     # the person's words. Every other session start clears .state/ completely.
     keep = ("turn.json",) if payload.get("source") == "compact" else ()
+    drafts.flush(store)  # a flagged remark whose turn never reached Stop must not die with .state/
     store.clear_state(keep=keep)
     _put_cli_on_path()
     always_on, skipped = [], []
@@ -74,6 +78,9 @@ def session_start(payload, store):
     if skipped:
         text += ("\n[nsit] Left out because a field looks like a secret: " + ", ".join(skipped)
                  + ". Tell the person to remove the secret from the lesson file by hand.")
+    pending = [fm for _, fm in drafts.all_drafts(store)]
+    if pending:
+        text += "\n" + render.drafts_digest(pending)
     out = _context("SessionStart", text)
     if len(always_on) > ALWAYS_ON_WARN:
         out["systemMessage"] = render.always_on_warning(len(always_on))
@@ -84,14 +91,48 @@ def user_prompt_submit(payload, store):
     prompt = payload.get("prompt")
     if not isinstance(prompt, str):
         return None
+    drafts.flush(store)  # the previous turn, if it ended without a lesson or a skip (an interrupt, say)
+    matched = patterns.flag(prompt)
     turn = {"session_id": payload.get("session_id"), "prompt_id": payload.get("prompt_id"),
-            "prompt": prompt, "time": now()}
+            "prompt": prompt, "time": now(), "flagged": matched, "confident": patterns.is_confident(matched),
+            "recorded": None, "blocked": False, "drafted": False}
     try:
         store.write_turn(turn)
     except redact.SecretRefused:  # keep who and when, never a prompt that can't be made safe
         store.write_turn({**turn, "prompt": ""})
-    return _inject("UserPromptSubmit", "tasks", payload, store,
-                   lambda fm: scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt))
+    out = _inject("UserPromptSubmit", "tasks", payload, store,
+                  lambda fm: scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt))
+    if matched:
+        text = render.NUDGE
+        if out:
+            text = out["hookSpecificOutput"]["additionalContext"] + "\n" + text
+        out = _context("UserPromptSubmit", text)
+    return out
+
+
+def stop(payload, store):
+    """Claude finished its reply. If the person's message was flagged and nothing was recorded or skipped, send
+    Claude back once; if it still isn't, keep the remark as a draft."""
+    turn = store.read_turn()
+    if not turn or not turn.get("flagged") or turn.get("recorded"):
+        return None
+    prompt_id = payload.get("prompt_id")
+    if prompt_id and turn.get("prompt_id") and prompt_id != turn["prompt_id"]:
+        return None  # not the turn we flagged
+    if turn.get("drafted"):
+        return None  # already kept as a draft (PreCompact did it mid-turn): don't send Claude back as well
+    if payload.get("stop_hook_active") is True or turn.get("blocked"):
+        drafts.flush(store)
+        return None
+    store.update_turn(blocked=True)
+    return {"decision": "block", "reason": render.SEND_BACK}
+
+
+def pre_compact(payload, store):
+    """The context is about to be summarised. Keep an unrecorded flagged remark as a draft and tell the summary
+    to carry it over."""
+    draft = drafts.flush(store) or drafts.of_turn(store)  # drafted earlier this turn: still carry it over
+    return render.compact_instructions(draft) if draft else None
 
 
 def post_tool_use(payload, store):
@@ -121,6 +162,8 @@ HANDLERS = {
     "UserPromptSubmit": user_prompt_submit,
     "PreToolUse": pre_tool_use,
     "PostToolUse": post_tool_use,
+    "Stop": stop,
+    "PreCompact": pre_compact,
 }
 
 
