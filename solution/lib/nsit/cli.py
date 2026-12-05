@@ -269,9 +269,10 @@ def end(store, args, stdout, stderr):
     if not (reason or "").strip():
         stderr.write(usage)
         return 2
-    found = store.active_lesson(args[0])
+    found = next(((p, fm) for p, fm in store.lessons()
+                  if fm.get("id") == args[0] and fm.get("status") in ("active", "stale")), None)
     if found is None:
-        stderr.write(f"nsit end: there is no active lesson {args[0]!r}. `nsit list` shows the active lessons.\n")
+        stderr.write(f"nsit end: there is no active or stale lesson {args[0]!r}. `nsit list` shows the lessons.\n")
         return 2
     path, fm = found
     try:
@@ -321,6 +322,11 @@ def list_(store, stdout):
         named = "; ".join(f"{k}: {', '.join(scope[k])}" for k in ("paths", "commands", "tasks") if scope.get(k))
         where = "; ".join(x for x in ("always-on" if lessonfmt.is_always_on(fm) else "", named) if x)
         stdout.write(f"{fm['id']} [{fm.get('mode')}] {fm['rule']} ({where})\n")
+    stale = [fm for _, fm in store.lessons() if fm.get("status") == "stale"]
+    if stale:
+        stdout.write("Stale (their paths are gone and git shows no rename: not applied; `nsit end <id> --because ...` ends one):\n")
+        for fm in stale:
+            stdout.write(f"{fm['id']} {fm['rule']} (gone: {', '.join((fm.get('stale') or {}).get('paths') or [])})\n")
     if pending:
         stdout.write("Drafts (remarks that looked like lessons and were never recorded):\n")
         for fm in pending:

@@ -1,6 +1,6 @@
 """The store: everything the plugin keeps, all inside the project under `.claude/nsit/`.
 
-    lessons/<id>-<slug>.md   one file per active or stale lesson (committed)
+    lessons/<id>-<slug>.md   one file per active or stale lesson (committed; see stale.py)
     lessons/archive/         lessons that ended, with the reason (committed; never shown to Claude, see ending.py)
     log.jsonl                append-only change history (committed)
     drafts/D-<n>.md          remarks flagged as lessons but never recorded (gitignored, see drafts.py)
@@ -164,6 +164,14 @@ class Store:
             if fm.get("id"):
                 out.append((f, fm))
         return out
+
+    @contextmanager
+    def locked(self):
+        """The lessons lock: held while lessons are changed in place, since hooks of parallel tool calls run at
+        the same time."""
+        self.ensure()
+        with _locked(self.state_dir / "lessons.lock"):
+            yield
 
     def active_lesson(self, lesson_id):
         """(path, lesson) of the active lesson with this id, or None."""

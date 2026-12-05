@@ -8,8 +8,8 @@ from . import render
 from . import scope as scope_
 
 KEYS = ["id", "status", "mode", "rule", "why", "source", "scope", "until", "anchors", "violations",
-        "supersedes", "target", "polarity", "evidence", "ended"]
-OPTIONAL = {"target", "polarity", "evidence", "ended"}  # written only when set
+        "supersedes", "target", "polarity", "evidence", "ended", "stale"]
+OPTIONAL = {"target", "polarity", "evidence", "ended", "stale"}  # written only when set
 FREE_TEXT = {"rule", "why", "source.words", "until.text", "evidence.command", "evidence.error", "evidence.worked",
              "ended.reason"}  # redacted; every other field is only checked
 INPUT_FREE_TEXT = FREE_TEXT | {"source", "until"}  # `source` and `until` may also be given as plain text
@@ -280,7 +280,7 @@ def _until(v, problems):
         problems.append('until.date must be a day written YYYY-MM-DD, e.g. "date": "2026-12-24"')
     elif kind == "branch_merged" and not _is_branch(value):
         problems.append('until.branch must be a branch name (letters, digits, . _ - /), e.g. "branch": "feature/redesign"')
-    elif kind in ("path_exists", "path_missing") and not _is_inside(value):
+    elif kind in ("path_exists", "path_missing") and not is_inside(value):
         problems.append(f'until.path must be a path inside the project, relative to its top folder, '
                         f'e.g. "path": "docs/migration-done.md" (not {value!r})')
     return {"kind": kind, field: value}
@@ -298,7 +298,7 @@ def _is_branch(text):
     return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", text)) and ".." not in text and not text.endswith(("/", ".lock"))
 
 
-def _is_inside(text):
+def is_inside(text):
     parts = text.replace("\\", "/").split("/")
     return not (text.startswith(("/", "~")) or re.match(r"[A-Za-z]:", text) or ".." in parts)
 
