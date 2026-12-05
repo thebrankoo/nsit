@@ -323,6 +323,7 @@ class TheDefaultJudge(PluginTest):
         self.assertEqual(argv[argv.index("--model") + 1], "haiku")
         self.assertEqual(argv[argv.index("--tools") + 1], "")  # no tools: it can only answer
         self.assertEqual(argv[argv.index("--setting-sources") + 1], "")  # no user setup, no plugins, no hooks
+        self.assertIn("--no-session-persistence", argv)  # no transcript of the judge's call in /resume
         self.assertIn("the staging box resets every night", call["stdin"])
         self.assertEqual(call["env"].get("NSIT_JUDGING"), "1")
         self.assertEqual(call["env"].get("CLAUDE_CODE_DISABLE_AUTO_MEMORY"), "1")

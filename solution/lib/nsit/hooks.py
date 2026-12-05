@@ -72,7 +72,7 @@ def session_start(payload, store):
     # the person's words. Every other session start clears .state/ completely.
     keep = ()
     if payload.get("source") == "compact":
-        keep = ("turn.json", *(f.name for f in store.state_dir.glob("judge-*.json")))
+        keep = ("turn.json", *(f.name for f in judge.verdict_files(store)))
     drafts.flush(store)  # a flagged remark whose turn never reached Stop must not die with .state/
     store.clear_state(keep=keep)
     _put_cli_on_path()

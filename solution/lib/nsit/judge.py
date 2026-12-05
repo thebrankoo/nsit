@@ -28,9 +28,10 @@ LESSON, NONE = "LESSON", "NONE"
 OFF = ("off", "0", "false", "no")
 MESSAGE_MAX = 4000  # characters of the message the judge reads
 TIMEOUT = 60.0  # seconds a judge may run before it is killed
-DEFAULT_COMMAND = ["claude", "-p", "--model", "haiku", "--setting-sources", "", "--tools", "", "--output-format", "text"]
+DEFAULT_COMMAND = ["claude", "-p", "--model", "haiku", "--setting-sources", "", "--tools", "", "--no-session-persistence",
+                   "--output-format", "text"]
 
-PROMPT = """You check one message a developer sent to an AI coding agent. Answer LESSON if the message contains anything worth remembering in a FUTURE session of work on this project: a decision, a team or project convention, a correction that shows how things should be done here, the reason behind a practice, a rule that holds until some event, a fact about how the project or its tools really work, or a lasting personal preference about how the agent should work. Answer NONE if it is only a one-off request, question, approval or status remark, even if it uses words like always, never, don't or should in a one-off sense.
+PROMPT = """You check one message a developer sent to an AI coding agent. Answer LESSON if the message contains anything worth remembering in a FUTURE session of work on this project: a decision, a team or project convention, a correction that shows how things should be done here, the reason behind a practice, a rule that holds until some event, a fact about how the project or its tools really work, or a lasting personal preference about how the agent should work. A message often mixes a one-off task with a remark in passing: judge the remark apart from the task, and answer LESSON if the remark alone is worth remembering, whatever the task around it. Answer NONE if there is no such remark and the message is only a one-off request, question, approval or status remark, even if it uses words like always, never, don't or should in a one-off sense.
 Reply with exactly one word: LESSON or NONE.
 
 Message:
@@ -60,7 +61,7 @@ def start(store, prompt_id, prompt):
     """Start the judge on `prompt` (redacted first), detached: stdin, stdout and stderr are not the hook's, so
     the hook does not wait for it (an inherited pipe would keep the hook open until the judge ended). Returns
     whether a judge was started. Never raises."""
-    if is_off() or os.environ.get("NSIT_JUDGING") or not prompt_id or not isinstance(prompt, str) or not prompt.strip():
+    if is_off() or not prompt_id or not isinstance(prompt, str) or not prompt.strip():
         return False
     try:
         message = redact.redact(prompt)
@@ -80,13 +81,17 @@ def start(store, prompt_id, prompt):
     return True
 
 
+def verdict_files(store):
+    """The verdicts kept in .state/, one file per prompt_id."""
+    return list(store.state_dir.glob("judge-*.json")) if store.state_dir.is_dir() else []
+
+
 def forget_other_turns(store, prompt_id):
     """Remove the verdicts of earlier turns (the new turn's own, if it is there already, stays)."""
     keep = verdict_file(store.state_dir, prompt_id).name if prompt_id else None
-    if store.state_dir.is_dir():
-        for f in store.state_dir.glob("judge-*.json"):
-            if f.name != keep:
-                f.unlink(missing_ok=True)
+    for f in verdict_files(store):
+        if f.name != keep:
+            f.unlink(missing_ok=True)
 
 
 # --- the detached process ---------------------------------------------------------------------------
@@ -143,8 +148,7 @@ def _kill(proc):
 
 
 def _write(path, record):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path = Path(path)  # no mkdir: if .state/ was cleared meanwhile (a new session), the verdict is not wanted
     tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(record), encoding="utf-8")
     tmp.replace(path)
