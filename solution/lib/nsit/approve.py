@@ -13,7 +13,7 @@ approved. Allowed shapes:
 import os
 import re
 
-SUBCOMMANDS = {"add", "list", "help", "skip", "discard"}  # the ones the CLI has; later tickets add theirs
+SUBCOMMANDS = {"add", "list", "help", "skip", "discard", "end"}  # the ones the CLI has; later tickets add theirs
 # A quoted argument may hold anything bash leaves alone inside the quotes: no `$`, backtick, `\` or `!` in
 # double quotes, no `'` in single quotes. That lets a reason be a sentence: nsit skip --reason "a one-off".
 _ARG = (r"(?:--?[A-Za-z][\w-]*(?:=[\w.:/@+-]+)?|[A-Za-z0-9][\w.:/@+-]*"

@@ -9,7 +9,7 @@ import json
 import os
 import shlex
 
-from . import drafts, failures, patterns
+from . import drafts, ending, failures, patterns
 from . import lesson as lessonfmt
 from . import redact, render, scope
 from .approve import is_exact_nsit
@@ -74,6 +74,7 @@ def session_start(payload, store):
     drafts.flush(store)  # a flagged remark whose turn never reached Stop must not die with .state/
     store.clear_state(keep=keep)
     _put_cli_on_path()
+    ended = ending.check(store)  # before the digest is built: an ended lesson is never shown again
     always_on, skipped = [], []
     for path, fm in store.lessons():
         try:
@@ -88,6 +89,8 @@ def session_start(payload, store):
     if skipped:
         text += ("\n[nsit] Left out because a field looks like a secret: " + ", ".join(skipped)
                  + ". Tell the person to remove the secret from the lesson file by hand.")
+    if ended:
+        text += "\n" + render.ended_report(ended)
     pending = [fm for _, fm in drafts.all_drafts(store)]
     if pending:
         text += "\n" + render.drafts_digest(pending)
@@ -151,8 +154,9 @@ def pre_compact(payload, store):
 def post_tool_use(payload, store):
     """After Claude reads or searches a path, bring up the lessons for that path. Context added here reaches
     Claude before its next tool call, so it can shape the edit that follows (the gate, #7, covers a first edit
-    made without reading). After a Bash command that worked, notice when it is another way of doing what an
-    earlier command of the session failed at."""
+    made without reading). After a Bash command that worked: end the lessons whose end condition a git merge,
+    pull or checkout just met, and notice when it is another way of doing what an earlier command of the
+    session failed at."""
     if payload.get("tool_name") == "Bash":
         return _bash_worked(payload, store)
     hit = scope.touched(payload.get("tool_name"), payload.get("tool_input"), payload.get("cwd"), store.root)
@@ -177,15 +181,21 @@ def _covering(store, command):
 
 
 def _bash_worked(payload, store):
-    """A Bash command worked. If it is another way of doing what a failed command of this session tried, and no
-    lesson covers that command yet, ask Claude to record the lesson with the failure as evidence."""
+    """A Bash command worked. If it moved the work (git merge, pull, checkout), end the lessons whose end
+    condition it met. If it is another way of doing what a failed command of this session tried, and no lesson
+    covers that command yet, ask Claude to record the lesson with the failure as evidence."""
     command = _command_of(payload)
     if command is None:
         return None
+    notes = []
+    if ending.moves_the_work(command):
+        ended = ending.check(store)
+        if ended:
+            notes.append(render.ended_report(ended))
     entry = failures.fixed_by(store, payload.get("session_id"), command)
-    if entry is None or _covering(store, entry["command"]):
-        return None
-    return _context("PostToolUse", render.fixed_proposal(entry))
+    if entry is not None and not _covering(store, entry["command"]):
+        notes.append(render.fixed_proposal(entry))
+    return _context("PostToolUse", "\n".join(notes)) if notes else None
 
 
 def post_tool_use_failure(payload, store):

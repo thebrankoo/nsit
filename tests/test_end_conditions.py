@@ -1,0 +1,320 @@
+"""Issue #9: a lesson ends when its end condition is met (and not before), moves to lessons/archive/ with the
+reason, and is never shown again. Real git, a clock set through NSIT_NOW."""
+import subprocess
+import unittest
+
+from harness import PluginTest, Session, lesson
+
+GIT = ["git", "-c", "user.email=test@example.invalid", "-c", "user.name=test"]
+BRANCH = "feature/redesign"
+PRICING = lesson(rule="Do not change files in src/pages/pricing/.", scope={"paths": ["src/pages/pricing/**"]})
+
+
+def until(**kw):
+    return {**PRICING, "until": kw}
+
+
+class EndTest(PluginTest):
+    def setUp(self):
+        super().setUp()
+        self.trunk = self.git("rev-parse", "--abbrev-ref", "HEAD").strip()
+
+    def git(self, *args):
+        r = subprocess.run(GIT + list(args), cwd=self.project.root, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r)
+        return r.stdout
+
+    def commit_on_branch(self, branch=BRANCH, rel="redesign.txt"):
+        """A branch with work of its own, then back on the trunk."""
+        self.git("checkout", "-q", "-b", branch)
+        (self.project.root / rel).write_text("new pricing page\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "redesign the pricing page")
+        self.git("checkout", "-q", self.trunk)
+
+    def record(self, data, session=None):
+        s = session or Session(self.project)
+        s.start()
+        s.say("work on the project")
+        r = s.add(data)
+        self.assertEqual(r.code, 0, r)
+        return s
+
+    def archived(self):
+        d = self.project.store / "lessons" / "archive"
+        return sorted(d.glob("*.md")) if d.is_dir() else []
+
+    def listing(self):
+        return self.project.nsit("list").out
+
+
+class BranchMerged(EndTest):
+    def setUp(self):
+        super().setUp()
+        self.commit_on_branch()
+
+    def test_merging_the_branch_ends_the_lesson_and_archives_it_with_the_merge_as_the_reason(self):
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.assertEqual(self.archived(), [])
+        self.git("merge", "-q", "--no-ff", "-m", "Merge the pricing redesign", BRANCH)
+        merge = self.git("rev-parse", "--short", "HEAD").strip()
+
+        s2 = Session(self.project)
+        ctx = s2.start().context()
+        self.assertIn("L-0001", ctx)
+        self.assertIn("ended", ctx)
+        self.assertEqual(self.project.lesson_files(), [])
+        (archived,) = self.archived()
+        text = archived.read_text()
+        self.assertIn('status: "ended"', text)
+        self.assertIn(merge, text)
+        self.assertIn("Merge the pricing redesign", text)
+        self.assertIn("Do not change files in src/pages/pricing/.", text)
+
+    def test_an_ended_lesson_is_never_shown_again(self):
+        self.record(until(kind="branch_merged", branch=BRANCH))
+        self.git("merge", "-q", "--no-ff", "-m", "merge", BRANCH)
+        Session(self.project).start()
+        s = Session(self.project)
+        ctx = s.start().context()
+        self.assertNotIn("Do not change files in src/pages/pricing/.", ctx)
+        self.assertNotIn("L-0001", ctx)  # reported once, at the session start that noticed
+        self.assertEqual(s.read("src/pages/pricing/index.js").out, "")
+        self.assertEqual(s.pre_edit("src/pages/pricing/index.js").out, "")
+        self.assertNotIn("L-0001", self.listing())
+
+    def test_a_merge_done_through_bash_ends_it_mid_session(self):
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.assertIn("pricing", s.read("src/pages/pricing/index.js").context())
+        self.git("merge", "-q", "--no-ff", "-m", "Merge the pricing redesign", BRANCH)
+        r = s.bash_ok(f"git merge --no-ff {BRANCH}")
+        ctx = r.context()
+        self.assertIn("L-0001", ctx)
+        self.assertIn("ended", ctx)
+        self.assertEqual(self.project.lesson_files(), [])
+        self.assertEqual(len(self.archived()), 1)
+        self.assertEqual(s.post_tool("Read", {"file_path": str(self.project.root / "src/pages/pricing/b.js")}).out, "")
+
+    def test_a_fast_forward_merge_ends_it_too(self):
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.git("merge", "-q", "--ff-only", BRANCH)
+        self.assertIn("L-0001", s.bash_ok(f"git merge {BRANCH}").context())
+        (archived,) = self.archived()
+        self.assertIn(BRANCH, archived.read_text())
+
+    def test_pull_and_checkout_check_too(self):
+        for command in ("git pull origin main", "git checkout main", "git -C . merge feature/redesign",
+                        "cd sub && git merge feature/redesign", "git switch main"):
+            with self.subTest(command=command):
+                p = self.project
+                self.git("checkout", "-q", self.trunk)
+                for f in self.archived() + p.lesson_files():
+                    f.unlink()
+                s = self.record(until(kind="branch_merged", branch=BRANCH), Session(p))
+                self.git("merge", "-q", "--no-ff", "-m", "merge", BRANCH)
+                self.assertIn("ended", s.bash_ok(command).context() or "", command)
+                self.git("reset", "-q", "--hard", "HEAD^")
+
+    def test_not_ended_before_it_is_merged(self):
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        for command in ("git checkout main", f"git checkout {BRANCH}", "git checkout -", "git pull"):
+            self.assertEqual(s.bash_ok(command).out, "", command)
+        self.assertEqual(self.archived(), [])
+        self.assertEqual(len(self.project.lesson_files()), 1)
+
+    def test_a_branch_with_no_work_of_its_own_is_not_merged_just_by_existing(self):
+        self.git("branch", "just-created")
+        s = self.record(until(kind="branch_merged", branch="just-created"))
+        self.assertEqual(s.bash_ok("git checkout main").out, "")
+        self.assertEqual(Session(self.project).start().context().count("ended"), 0)
+        self.assertEqual(self.archived(), [])
+
+    def test_the_branch_deleted_after_the_merge_still_ends_it(self):
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.git("merge", "-q", "--no-ff", "-m", f"Merge branch '{BRANCH}'", BRANCH)
+        self.git("branch", "-q", "-d", BRANCH)
+        self.assertIn("L-0001", s.bash_ok(f"git branch -d {BRANCH}; git merge {BRANCH}").context())
+
+    def test_other_commands_do_not_check(self):
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.git("merge", "-q", "--no-ff", "-m", "merge", BRANCH)
+        self.assertEqual(s.bash_ok("ls -la").out, "")
+        self.assertEqual(s.bash_ok("git status").out, "")
+        self.assertEqual(self.archived(), [])  # the next session start, or a merge/pull/checkout, notices
+
+    def test_a_branch_that_is_already_merged_is_refused(self):
+        self.git("merge", "-q", "--no-ff", "-m", "merge", BRANCH)
+        s = Session(self.project)
+        s.start()
+        s.say("go")
+        r = s.add(until(kind="branch_merged", branch=BRANCH))
+        self.assertEqual(r.code, 2, r)
+        self.assertIn("already", r.err)
+        self.assertEqual(self.project.lesson_files(), [])
+
+    def test_a_branch_that_does_not_exist_yet_waits(self):
+        s = self.record(until(kind="branch_merged", branch="feature/later"))
+        self.assertEqual(s.bash_ok("git checkout main").out, "")
+        self.assertEqual(len(self.project.lesson_files()), 1)
+
+
+class ClockAndPaths(EndTest):
+    def test_a_date_ends_the_lesson_on_that_day_and_not_before(self):
+        self.record(until(kind="date", date="2026-12-24"))
+        self.project.env_extra["NSIT_NOW"] = "2026-12-23T23:59:59Z"
+        ctx = Session(self.project).start().context()
+        self.assertNotIn("L-0001 ended", ctx)
+        self.assertEqual(len(self.project.lesson_files()), 1)
+        self.project.env_extra["NSIT_NOW"] = "2026-12-24T00:00:00Z"
+        s = Session(self.project)
+        ctx = s.start().context()
+        self.assertIn("L-0001", ctx)
+        self.assertIn("2026-12-24", self.archived()[0].read_text())
+        self.assertEqual(self.project.lesson_files(), [])
+
+    def test_a_date_is_checked_mid_session_after_a_pull(self):
+        s = self.record(until(kind="date", date="2026-12-24"))
+        self.assertEqual(s.bash_ok("git pull").out, "")
+        self.project.env_extra["NSIT_NOW"] = "2026-12-25T08:00:00Z"
+        self.assertIn("L-0001", s.bash_ok("git pull").context())
+
+    def test_a_date_that_has_passed_is_refused(self):
+        s = Session(self.project)
+        s.start()
+        s.say("go")
+        r = s.add(until(kind="date", date="2026-12-01"))
+        self.assertEqual(r.code, 2, r)
+        self.assertIn("already", r.err)
+
+    def test_a_date_that_is_not_a_date_is_refused(self):
+        s = Session(self.project)
+        s.start()
+        s.say("go")
+        for bad in ("next week", "2026-13-40", "24/12/2026", ""):
+            r = s.add(until(kind="date", date=bad))
+            self.assertEqual(r.code, 2, (bad, r))
+            self.assertIn("YYYY-MM-DD", r.err)
+
+    def test_path_exists_ends_when_the_path_appears(self):
+        s = self.record(until(kind="path_exists", path="docs/migration-done.md"))
+        self.assertEqual(s.bash_ok("git checkout main").out, "")
+        self.assertEqual(Session(self.project).start().context().count("L-0001"), 0)
+        (self.project.root / "docs").mkdir()
+        (self.project.root / "docs" / "migration-done.md").write_text("done\n")
+        self.assertIn("L-0001", s.bash_ok("git checkout main").context())
+        self.assertIn("docs/migration-done.md", self.archived()[0].read_text())
+
+    def test_path_missing_ends_when_the_path_is_gone(self):
+        (self.project.root / "legacy").mkdir()
+        (self.project.root / "legacy" / "old.js").write_text("x\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "legacy")
+        self.record(until(kind="path_missing", path="legacy"))
+        self.assertEqual(Session(self.project).start().context().count("L-0001"), 0)
+        self.git("rm", "-rq", "legacy")
+        self.git("commit", "-qm", "remove legacy")
+        ctx = Session(self.project).start().context()
+        self.assertIn("L-0001", ctx)
+        self.assertEqual(len(self.archived()), 1)
+
+    def test_a_path_condition_that_already_holds_is_refused(self):
+        s = Session(self.project)
+        s.start()
+        s.say("go")
+        self.assertEqual(s.add(until(kind="path_exists", path="README.md")).code, 2)
+        self.assertEqual(s.add(until(kind="path_missing", path="nope.txt")).code, 2)
+
+    def test_a_path_outside_the_project_is_refused(self):
+        s = Session(self.project)
+        s.start()
+        s.say("go")
+        for bad in ("/etc/hosts", "../outside", "a/../../b"):
+            r = s.add(until(kind="path_exists", path=bad))
+            self.assertEqual(r.code, 2, (bad, r))
+            self.assertIn("inside the project", r.err)
+
+    def test_missing_fields_and_unknown_keys_are_refused_with_the_fix(self):
+        s = Session(self.project)
+        s.start()
+        s.say("go")
+        for bad, hint in ((dict(kind="date"), "date"), (dict(kind="branch_merged"), "branch"),
+                          (dict(kind="path_exists"), "path"), (dict(kind="text"), "text"),
+                          (dict(kind="date", date="2027-01-01", colour="red"), "colour"),
+                          (dict(kind="branch_merged", branch="--upload-pack=x"), "branch")):
+            r = s.add(until(**bad))
+            self.assertEqual(r.code, 2, (bad, r))
+            self.assertIn(hint, r.err)
+        self.assertEqual(self.project.lesson_files(), [])
+
+
+class TextCondition(EndTest):
+    TEXT = dict(kind="text", text="the pricing redesign has shipped")
+
+    def test_the_condition_is_shown_with_the_lesson_and_how_to_end_it(self):
+        self.record(lesson(rule="Always run the migration check.", scope={"always": True},
+                           until=self.TEXT))
+        ctx = Session(self.project).start().context()
+        line = next(l for l in ctx.splitlines() if "[L-0001]" in l)
+        self.assertIn("the pricing redesign has shipped", line)
+        self.assertLessEqual(len(line), 160)
+        self.assertIn("nsit end", ctx)
+
+    def test_nsit_end_archives_it_with_the_reason(self):
+        s = self.record(until(**self.TEXT))
+        r = s.p.nsit("end", "L-0001", "--because", "the redesign shipped on the 5th")
+        self.assertEqual(r.code, 0, r)
+        self.assertEqual(self.project.lesson_files(), [])
+        (archived,) = self.archived()
+        text = archived.read_text()
+        self.assertIn('status: "ended"', text)
+        self.assertIn("the redesign shipped on the 5th", text)
+        self.assertEqual(s.read("src/pages/pricing/a.js").out, "")
+        self.assertNotIn("L-0001", self.listing())
+        ended = [e for e in self.project.log() if e["action"] == "end"]
+        self.assertEqual(ended[0]["id"], "L-0001")
+        self.assertIn("redesign shipped", ended[0]["reason"])
+
+    def test_the_hook_approves_nsit_end_without_asking(self):
+        s = self.record(until(**self.TEXT))
+        r = s.pre_bash('nsit end L-0001 --because "the redesign shipped"')
+        self.assertEqual(r.json()["hookSpecificOutput"]["permissionDecision"], "allow")
+
+    def test_a_text_condition_never_ends_by_itself(self):
+        s = self.record(until(**self.TEXT))
+        s.bash_ok("git checkout main")
+        Session(self.project).start()
+        self.assertEqual(len(self.project.lesson_files()), 1)
+
+    def test_nsit_end_needs_a_reason_and_a_lesson(self):
+        s = self.record(until(**self.TEXT))
+        r = s.p.nsit("end", "L-0001")
+        self.assertEqual(r.code, 2)
+        self.assertIn("--because", r.err)
+        r = s.p.nsit("end", "L-0099", "--because", "x")
+        self.assertEqual(r.code, 2)
+        self.assertIn("L-0099", r.err)
+        self.assertIn("nsit list", r.err)
+        self.assertEqual(len(self.project.lesson_files()), 1)
+
+    def test_a_secret_in_the_reason_is_not_kept(self):
+        s = self.record(until(**self.TEXT))
+        key = "sk-" + "ant-api03-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4"
+        r = s.p.nsit("end", "L-0001", "--because", f"shipped, key {key}")
+        self.assertEqual(r.code, 0, r)
+        self.assertNotIn(key, self.archived()[0].read_text())
+        self.assertNotIn(key, (self.project.store / "log.jsonl").read_text())
+
+    def test_a_lesson_with_no_condition_can_be_ended_by_hand_too(self):
+        s = self.record(lesson())
+        self.assertEqual(s.p.nsit("end", "L-0001", "--because", "the person withdrew it").code, 0)
+        self.assertEqual(len(self.archived()), 1)
+
+    def test_ids_are_not_reused_after_a_lesson_ends(self):
+        s = self.record(until(**self.TEXT))
+        s.p.nsit("end", "L-0001", "--because", "done")
+        r = s.add(lesson(rule="Another rule."))
+        self.assertIn("L-0002", r.out)
+
+
+if __name__ == "__main__":
+    unittest.main()
