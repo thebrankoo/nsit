@@ -119,7 +119,8 @@ class Store:
 
     def write_crons(self, session_id, crons):
         """Keep the fingerprints of a session's scheduled prompts (origin.scheduled_prompts), replacing its list.
-        Hashes only: the prompts themselves are never kept."""
+        Hashes only: the prompts themselves are never kept. Not passed through redact.guard: a SHA-256 in hex
+        looks like a token to it, and the file holds nothing else."""
         self.ensure()
         _write_atomic(self.cron_file(session_id), json.dumps(crons))
 
@@ -144,11 +145,13 @@ class Store:
         quietly: the record is for the person looking, nothing depends on it."""
         entry = {"time": now(), "session_id": _id_or_none(session_id), "prompt_id": _id_or_none(prompt_id),
                  "kind": kind, "signal": signal}
+        line = json.dumps(entry)
         try:
+            redact.guard(line, ".state/skipped.jsonl")
             self.ensure()
             with open(self.state_dir / "skipped.jsonl", "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(entry) + "\n")
-        except OSError:
+                fh.write(line + "\n")
+        except (OSError, redact.SecretRefused):
             pass
 
     def show_once(self, agent, ranked, limit):

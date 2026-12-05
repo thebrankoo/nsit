@@ -49,7 +49,7 @@ How the plugin tells (ADR 0009): the `source` field of the hook payload, once Cl
 
 ## The model call
 
-Most lessons are caught by phrase patterns in the `UserPromptSubmit` hook (on typed messages only) ("from now on", "until the redesign is merged", "I told you"). Patterns alone miss lessons said in passing, so the plugin also asks a small model, in the background, whether each message holds a lesson (ADR 0004).
+Most lessons are caught by phrase patterns in the `UserPromptSubmit` hook, on messages you typed ("from now on", "until the redesign is merged", "I told you"). Patterns alone miss lessons said in passing, so the plugin also asks a small model, in the background, whether each message holds a lesson (ADR 0004).
 
 - **What is sent.** The person's message, after secret redaction (keys, tokens, passwords and the like become `[REDACTED:...]`) and cut to 4000 characters, inside a short fixed instruction: answer `LESSON` or `NONE`. Nothing else: no files, no lesson text, no conversation history, no tool output. A message that still looks like a secret after redaction is not sent at all, and neither is a blank one.
 - **Where it goes.** The plugin runs `claude -p --model haiku --tools "" --setting-sources ""` on the person's machine, as a detached background process: Claude Code's own headless mode, with Haiku, through the person's existing Claude Code login. It has no tools, loads no settings, plugins, hooks or project files, and runs from the system temp folder, not the project. The plugin has no server and no API key of its own.

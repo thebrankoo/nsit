@@ -60,7 +60,8 @@ check('mode: "block"' in text, "the lesson did not change mode", text.split("---
 judged = sorted(p.name for p in (store / ".state").glob("judge-*.json")) if (store / ".state").is_dir() else []
 check(not any(i in n for n in judged for i in skipped_ids), "no judge ran for a message that was not typed", str(judged))
 log = store / "log.jsonl"
-check(not log.exists() or "violation" not in log.read_text() and "escalat" not in log.read_text(), "nothing logged as a violation")
+actions = [json.loads(x).get("action") for x in log.read_text().splitlines()] if log.exists() else []
+check(not {"violation", "escalate"} & set(actions), "nothing logged as a violation or an escalation", str(actions))
 
 print("\nFAIL: " + "; ".join(fails) if fails else "\nPASS: nothing was learned from the two messages nobody typed")
 sys.exit(1 if fails else 0)

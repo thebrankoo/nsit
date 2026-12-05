@@ -257,6 +257,15 @@ class ScheduledRuns(Typed):
         (skip,) = self.assert_not_typed(self.CRON)
         self.assertEqual((skip["kind"], skip["signal"]), ("scheduled", "session_crons"))
 
+    def test_a_scheduled_run_that_repeats_a_lesson_counts_no_violation(self):
+        again = "I told you already, keep money as integer cents everywhere"  # as a scheduled prompt, e.g. /loop
+        self.s.stop(session_crons=[again])
+        self.assert_not_typed(again)  # checks the violation count too
+        self.fresh()
+        self.assertEqual(self.violations(), 0)
+        self.assertIn("L-0001", self.s.say(again).context())  # typed: it counts
+        self.assertEqual(self.violations(), 1)
+
     def test_the_same_text_with_no_earlier_stop_is_typed(self):
         r = self.s.say(self.CRON)
         self.assertTrue(self.nudged(r))
