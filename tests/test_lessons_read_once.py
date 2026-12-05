@@ -1,7 +1,7 @@
 """Issue #23: a hook reads and parses the lesson files once, however many steps it has.
 
-This is the one test that looks inside the plugin: it runs the hook dispatcher's own entry point in a process with
-the lesson parser wrapped in a counter, since the number of parses cannot be seen from outside. What the hooks
+Like OneGitSnapshot in test_end_conditions.py, it looks inside the plugin: it runs the hook dispatcher's own entry
+point in a process with the lesson parser wrapped in a counter, since the number of parses cannot be seen from outside. What the hooks
 answer is checked by the other test files, which run unchanged."""
 import json
 import subprocess

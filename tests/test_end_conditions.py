@@ -266,17 +266,19 @@ class OneGitSnapshot(EndTest):
         self.merge("feature/one", "2026-11-20T10:00:00 +0000")  # a clock behind, or committed elsewhere and pulled
         merge = self.git("rev-parse", "--short", "HEAD").strip()
         self.assertIn("L-0001", Session(self.project).start().context())
+        (log,) = self.merge_logs()
+        self.assertTrue(any(arg.startswith("--since=") for arg in log), log)
         (archived,) = self.archived()
         self.assertIn(f"merged in {merge}", archived.read_text())
 
     def check_without_a_usable_time(self, damage):
         """One of two branch_merged lessons loses its source.time; both still end on merges from long before."""
-        for b in ("feature/one", "feature/two"):
-            self.commit_on_branch(b, f"{b[8:]}.txt")
+        for branch, rel in (("feature/one", "one.txt"), ("feature/two", "two.txt")):
+            self.commit_on_branch(branch, rel)
         self.record_each([dict(kind="branch_merged", branch=b) for b in ("feature/one", "feature/two")])
         path = self.project.lesson_files()[0]
         lines = path.read_text().splitlines(keepends=True)
-        i = next(i for i, l in enumerate(lines) if l.startswith("source:"))
+        i = next(n for n, line in enumerate(lines) if line.startswith("source:"))
         source = json.loads(lines[i].partition(":")[2])
         damage(source)
         lines[i] = "source: " + json.dumps(source) + "\n"
@@ -287,6 +289,8 @@ class OneGitSnapshot(EndTest):
         self.assertIn("L-0001", ctx)
         self.assertIn("L-0002", ctx)
         self.assertEqual(self.project.lesson_files(), [])
+        (log,) = self.merge_logs()
+        self.assertFalse(any(arg.startswith("--since") for arg in log), log)
 
     def test_a_lesson_with_no_time_still_ends_on_a_merge(self):
         self.check_without_a_usable_time(lambda source: source.pop("time"))

@@ -52,9 +52,9 @@ def check(store):
     return ended
 
 
-def met(root, fm, today, git=None):
+def met(root, fm, today, git):
     """Why the lesson's end condition holds (one line), or None if it does not or cannot be checked. `git` is the
-    git state shared by a whole check; without it, one is read for this lesson alone."""
+    git state the lessons of one check share (one lesson's alone, from on_add)."""
     until = fm.get("until")
     if not isinstance(until, dict):
         return None
@@ -69,7 +69,7 @@ def met(root, fm, today, git=None):
             return f"{path} now exists" if there else None
         return f"{path} is gone" if not there else None
     if kind == "branch_merged":
-        return _branch_merged(until, git or GitState(root, [fm]))
+        return _branch_merged(until, git)
     return None  # text: only Claude can tell
 
 
@@ -143,6 +143,7 @@ class GitState:
 
     @cached_property
     def here(self):
+        """The short hash of the checked-out commit."""
         return (_git(self.root, "rev-parse", "--short", "HEAD") or "").strip()
 
     def is_ancestor(self, commit):
