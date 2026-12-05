@@ -297,6 +297,14 @@ class FailureLessonCommands(Base):
         self.s.bash_ok("cd web && npm test && echo done")
         self.assertEqual(self.violations(), 2)
 
+    def test_a_repeat_counts_behind_sudo_env_time_and_a_pipe_even_when_the_failed_command_had_one_too(self):
+        self.s.bash_failed("sudo FOO=1 npm  test", error="Error: watch mode needs a terminal")
+        self.add({"rule": self.RULE, "why": "Plain npm test waits for a keypress.", "source": {"by": "failure"},
+                  "scope": {"commands": ["^npm test"]}, "from_failure": "F-0001"})
+        for n, command in enumerate(["time nice npm test", "env A=1 npm test | tee out"], 1):  # two move it to block
+            self.s.bash_ok(command)
+            self.assertEqual(self.violations(), n, command)
+
     def test_the_failed_command_with_an_argument_is_not_a_repeat(self):
         self.learn()
         self.s.bash_ok("npm test src/a.test.ts")
