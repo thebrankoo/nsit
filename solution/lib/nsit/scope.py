@@ -174,6 +174,11 @@ _PREFIX = re.compile(r"(?:(?:[A-Za-z_][A-Za-z0-9_]*=\S*|sudo|env|time|nice)\s+)+
 MAX_COMMAND = 2000   # a longer command is cut, so a pattern never runs over a pasted script
 
 
+def without_prefix(part):
+    """A command part without the `FOO=1 sudo` in front of it."""
+    return _PREFIX.sub("", part, count=1)
+
+
 def command_parts(command):
     """The parts of a Bash command, split at `&&`, `||`, `;`, `|` and new lines that are not inside quotes."""
     parts, cur, quote, i = [], [], None, 0

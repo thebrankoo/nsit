@@ -70,8 +70,12 @@ The condition under which a lesson stops applying: a branch merged, a date, a pa
 _Avoid_: expiry, TTL
 
 **Stale**:
-Said of a lesson or instruction whose anchors (paths it names) no longer exist.
+Said of a lesson or instruction whose anchors (paths it names) no longer exist, with no rename in git's history to follow. A stale lesson is not applied; it comes back by itself when its paths do.
 _Avoid_: outdated, expired
+
+**Repair**:
+Rewriting a lesson's anchors, scope and the paths in its rule and why to where git shows they moved (a rename, committed or not). Logged. A `CLAUDE.md` or `.claude/rules/` line that names a moved path is reported with its new location, not repaired.
+_Avoid_: migrate, fix-up
 
 **Superseded**:
 Said of a lesson replaced by a newer lesson that contradicts it. The old lesson moves to the archive and the new one names it.

@@ -24,6 +24,8 @@ def body(fm):
              _source(fm.get("source") or {}) + _evidence(fm.get("evidence")) + _replaces(fm.get("supersedes")), "",
              "## Where it applies", "", _scope(fm), "",
              "## Ends when", "", _until(fm.get("until")), ""]
+    if fm.get("stale"):
+        parts += ["## Stale", "", _stale(fm["stale"]), ""]
     if fm.get("ended"):
         parts += ["## Ended", "", _ended(fm["ended"]), ""]
     return "\n".join(parts)
@@ -185,6 +187,13 @@ def _ended(ended):
     return f"At {ended.get('time')}, by {who}: {ended.get('reason')}"
 
 
+def _stale(stale):
+    paths = stale.get("paths") or []
+    named = ", ".join(f"`{p}`" for p in paths)
+    return (f"At {stale.get('time')}: {named} {'is' if len(paths) == 1 else 'are'} gone and git shows no rename, so the "
+            f"lesson is not applied. It applies again when the path is back; end it with `nsit end` if it no longer matters.")
+
+
 ENDED_MAX = 5  # ended lessons named in one report
 
 
@@ -195,6 +204,39 @@ def ended_report(ended):
         lines.append(f"- …and {len(ended) - ENDED_MAX} more.")
     return "\n".join(["[nsit] These lessons ended because their end condition was met. They are archived and no "
                       "longer apply, so you can stop following them:", *lines])
+
+
+REPORT_MAX = 5  # lines of one kind in a stale report
+
+
+def stale_report(repaired=(), stale=(), revived=(), instructions=()):
+    """What the scan for moved and deleted paths found, for Claude to pass on to the person: lessons repaired from
+    git's rename history, lessons that are stale (not applied), lessons that came back, and lines of CLAUDE.md or
+    .claude/rules/ that name a path that moved or is gone. Never copies an instruction line."""
+    def cap(lines):
+        return lines[:REPORT_MAX] + ([f"- …and {len(lines) - REPORT_MAX} more."] if len(lines) > REPORT_MAX else [])
+
+    out = []
+    if repaired:
+        out += ["[nsit] Lessons repaired because git shows their paths moved (anchors and scope now point at the new "
+                "path, logged in `.claude/nsit/log.jsonl`):"]
+        out += cap([f"- [{fm.get('id')}] {_clip(fm.get('rule') or '', 80)} ({', '.join(f'{a} -> {b}' for a, b in moves)})"
+                    for fm, moves in repaired])
+    if stale:
+        out += ["[nsit] Stale lessons: the paths they name are gone and git shows no rename, so they are no longer "
+                "applied. Tell the person; they can restore the paths, or you end the lesson with "
+                "`nsit end <id> --because \"<why>\"`:"]
+        out += cap([f"- [{fm.get('id')}] {_clip(fm.get('rule') or '', 80)} (gone: {', '.join((fm.get('stale') or {}).get('paths') or [])})"
+                    for fm in stale])
+    if revived:
+        out += ["[nsit] Lessons that were stale and apply again because their paths are back:"]
+        out += cap([f"- [{fm.get('id')}] {_clip(fm.get('rule') or '', 80)}" for fm in revived])
+    if instructions:
+        out += ["[nsit] Stale instructions: these lines of CLAUDE.md or .claude/rules/ name a path that moved or is "
+                "gone. Tell the person and, with their go-ahead, fix the path in place (never add a second copy):"]
+        out += cap([f"- {rel}:{number} `{path}` " + (f"moved to `{new}`" if new else "no longer exists (git shows no rename)")
+                    for rel, number, path, new in instructions])
+    return "\n".join(out)
 
 
 # --- catching remarks (ticket #4) ----------------------------------------------------------------------

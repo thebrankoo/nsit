@@ -55,6 +55,7 @@ Fields:
   - `{"kind": "path_exists", "path": "docs/migration-done.md"}` or `{"kind": "path_missing", "path": "src/legacy"}`: a path inside the project appears or goes away;
   - plain text (`"until the vendor confirms the API freeze"`) for what only you can judge. It is shown with the lesson, and you end the lesson yourself when it is true (below).
   A condition that already holds is refused: the lesson would end at once.
+- `anchors` (optional): the files or folders the rule is about when `scope` does not name them (a command-scoped or task-scoped rule about `package.json`, `src/billing/`), as project-relative paths. Paths in `scope.paths` are anchors already. When code moves, the plugin follows git's rename history and rewrites the anchors and the scope; when a path is deleted with no rename, the lesson is marked **stale** and not applied, and the next session start says so.
 - `target` and `polarity` (optional): when the rule is about one checkable thing, name it (`"target": "package manager"`) and say whether the rule forbids or requires it (`"polarity": "forbid"` or `"require"`). Two rules about the same target in overlapping scopes are then known to conflict. To have the plugin check actions against the rule, name the target as a literal text that shows up in a change or command (`"target": "--no-verify", "polarity": "forbid"`; a `"require"` is checked on commands only): see Enforcement.
 
 ### Enforcement
@@ -66,6 +67,10 @@ Fields:
 - When an action is refused as breaking a block lesson, don't retry it or look for a way around: do it the way the lesson says, or tell the person what stops you.
 
 If `nsit add` refuses, it says what is missing. Fix the JSON and run it again in the same turn. A refusal that says a field "still looks like a secret" means a path, command, task or anchor holds one: describe it instead ("the deploy key file"). Anything secret-looking in `rule`, `why` or `words` is replaced by `[REDACTED:<kind>]` before it is kept.
+
+## When the plugin reports stale lessons or instructions
+
+Session start, and the reply after an `mv` or `git mv`, may say that a lesson was repaired (its path moved), that a lesson is stale (its path is gone and git shows no rename), or that a line of `CLAUDE.md` or `.claude/rules/` names a path that moved or is gone. Pass it on to the person in a line. For a moved path in an instruction line, with their go-ahead, fix the path in that line; never add the lesson as a second copy. For a stale lesson, ask whether it still matters: if not, `nsit end <id> --because "<why>"`; if the path comes back, the lesson applies again by itself.
 
 ## When it may contradict or repeat a lesson
 
