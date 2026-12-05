@@ -51,7 +51,7 @@ Fields:
   - `{"always": true}` only for a rule that truly applies everywhere in the project. Always-on lessons are shown at every session start, so keep them few.
 - `until` (optional): when it stops applying, as text (`"until the redesign is merged"`).
 
-If `nsit add` refuses, it says what is missing. Fix the JSON and run it again in the same turn. A refusal that says a field "still looks like a secret" means a path, command or anchor holds one: name the file or the secret by description instead. Anything secret-looking in `rule`, `why` or `words` is replaced by `[REDACTED:<kind>]` before it is kept.
+If `nsit add` refuses, it says what is missing. Fix the JSON and run it again in the same turn. A refusal that says a field "still looks like a secret" means a path, command, task or anchor holds one: describe it instead ("the deploy key file"). Anything secret-looking in `rule`, `why` or `words` is replaced by `[REDACTED:<kind>]` before it is kept.
 
 ## Examples
 

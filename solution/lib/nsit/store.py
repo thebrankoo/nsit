@@ -120,14 +120,16 @@ class Store:
         return f"L-{top + 1:04d}"
 
     def write_lesson(self, fm, path=None):
-        """Write a lesson file; the body is always generated from the frontmatter."""
+        """Write a lesson file; the body is always generated from the frontmatter. Free text is redacted and
+        anything else that looks like a secret refuses the write (redact.SecretRefused). Returns the path
+        and the lesson as written."""
         self.ensure()
         fm = redact.clean(fm, free=lessonfmt.FREE_TEXT)
         path = path or self.lessons_dir / f"{fm['id']}-{_slug(fm['rule'])}.md"
         text = lessonfmt.dump(fm)
-        redact.guard(text, str(path.name))
+        redact.guard(text, path.name)
         _write_atomic(path, text)
-        return path
+        return path, fm
 
     def scrub(self, path, fm):
         """A lesson read from disk, made safe to show: secrets redacted in the file (and logged) and the

@@ -49,20 +49,16 @@ def add(store, args, stdin, stdout, stderr):
         stderr.write(f"nsit add: the lesson is not valid JSON ({e}). Nothing was recorded.\n")
         return 2
     try:
+        # redact the raw input, before whitespace is collapsed: a pasted .env is recognised by its lines
         data = redact.clean(data, free=lessonfmt.INPUT_FREE_TEXT)
+        fm = lessonfmt.from_input(data, store.read_turn(), store.next_id(), now())
+        path, fm = store.write_lesson(fm)
     except redact.SecretRefused as e:
         return _refuse(stderr, e)
-    try:
-        fm = lessonfmt.from_input(data, store.read_turn(), store.next_id(), now())
     except lessonfmt.Invalid as e:
         stderr.write("nsit add: nothing was recorded. Fix this and run it again:\n"
                      + "".join(f"  - {p}\n" for p in e.problems))
         return 2
-    try:
-        fm = redact.clean(fm, free=lessonfmt.FREE_TEXT)
-    except redact.SecretRefused as e:
-        return _refuse(stderr, e)
-    path = store.write_lesson(fm)
     store.append_log({"action": "add", "id": fm["id"], "session": fm["source"].get("session"),
                       "lesson": fm})
     where = ("always-on: shown at the start of every session" if lessonfmt.is_always_on(fm)
@@ -72,6 +68,7 @@ def add(store, args, stdin, stdout, stderr):
 
 
 def _refuse(stderr, e):
+    """Say which field still looks like a secret, never what it held."""
     stderr.write(f"nsit add: nothing was recorded. {e.field!r} still looks like a secret ({', '.join(e.kinds)}). "
                  "Refer to it instead of copying it (\"the API key in .env\"), then run it again.\n")
     return 2

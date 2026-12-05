@@ -1,7 +1,7 @@
 """Hook dispatcher: one entry point for every hook event, routed by `hook_event_name`.
 
 The payload's transcript file is never opened: it holds the person's account details, and nothing the plugin
-needs. Everything it keeps comes from the prompt, the tool call and the lesson Claude sends, all redacted.
+needs. What the plugin keeps comes from the prompt and the lesson Claude sends, redacted on the way in.
 
 Prints hook output JSON or nothing. The caller (hooks/dispatch.py) swallows every error and exits 0.
 """
@@ -64,8 +64,12 @@ def user_prompt_submit(payload, store):
     prompt = payload.get("prompt")
     if not isinstance(prompt, str):
         return None
-    store.write_turn({"session_id": payload.get("session_id"), "prompt_id": payload.get("prompt_id"),
-                      "prompt": prompt, "time": now()})
+    turn = {"session_id": payload.get("session_id"), "prompt_id": payload.get("prompt_id"),
+            "prompt": prompt, "time": now()}
+    try:
+        store.write_turn(turn)
+    except redact.SecretRefused:  # keep who and when, never a prompt that can't be made safe
+        store.write_turn({**turn, "prompt": ""})
     return None
 
 

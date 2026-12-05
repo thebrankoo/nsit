@@ -98,7 +98,16 @@ class OtherShapes(RedactedEverywhere):
         "lowercase assignment": ("password=hunter2", "hunter2"),
         "command line flag": ("--api-key=abc123def", "abc123def"),
         "json field": ('{"client_secret": "zq81xk"}', "zq81xk"),
-        "any upper-case assignment": ("MY_SETTING=hello-there", "hello-there"),
+        "any upper-case assignment": ("MY_SETTING=h3llo-there", "h3llo-there"),
+        "plain English with a digit": ("the password is hunter2", "hunter2"),
+        "plain English, long word": ("password is correcthorsebatterystaple", "correcthorsebatterystaple"),
+        "short colon value": ("db_password: s3cret!", "s3cret!"),
+        "hex token": ("5f4dcc3b5aa765d61d8327deb882cf99", "5f4dcc3b5aa765d6"),
+        "basic auth header": ("Authorization: Basic dXNlcjpwYXNzd29yZDEyMw==", "dXNlcjpwYXNzd29yZDEyMw"),
+        "curl user": ("curl -u admin:S3cr3tPw0rd https://api.example.com", "S3cr3tPw0rd"),
+        "zero-width space inside": ("sk-\u200b" + "ant-" + BODY, BODY),
+        "wrapped onto the next line": ("sk-" + "ant-api03-ABCDEFGHIJ\nKLMNOPQRSTUVWXYZ0123456789",
+                                       "KLMNOPQRSTUVWXYZ0123456789"),
         "high-entropy token": (BODY + "9bC2eF", BODY),
         "aws secret key": ("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "bPxRfiCYEXAMPLEKEY"),
         "jwt": ("eyJhbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxMjM0NTY3ODkwIn0." + "dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFW",
@@ -119,10 +128,11 @@ class OrdinaryLessonsAreLeftAlone(Kept):
         s = Session(self.project)
         s.start()
         s.say("never commit the API key in .env")
-        rule = ("Run tests with CI=true NODE_ENV=test make test, and never commit the API key in .env; "
-                "read it from the environment.")
+        rule = ("Run tests with CI=true NODE_ENV=test PYTEST_ADDOPTS=-x make test, set API_URL=https://api.example.com/v2, "
+                "never commit the API key in .env (the token is stored there), and read it from the environment.")
         why = ("Commit 3f786850e387550fdab836ed7e6dc881de23001b broke src/Billing2024/InvoiceTotalsCalculator.ts "
-               "in session 550e8400-e29b-41d4-a716-446655440000 (see getUserAccountBalanceForInvoiceV2).")
+               "in session 550e8400-e29b-41d4-a716-446655440000 (see getUserAccountBalanceForInvoiceV2 and "
+               "getUserAccountById2Fa4Test, UserProfile2FactorAuthSettings).")
         path = "src/components/BillingSummaryTable/index.tsx"
         r = s.add(lesson(rule=rule, why=why, scope={"paths": [path]}, anchors=[path],
                          source={"by": "user", "words": "never commit the API key in .env"}))
@@ -131,6 +141,30 @@ class OrdinaryLessonsAreLeftAlone(Kept):
         self.assertNotIn("[REDACTED", text)
         for part in (rule, why, path):
             self.assertIn(part, text)
+
+
+class StaysFast(Kept):
+    """Hooks run on every prompt with a timeout: long text without spaces must not make the redactor crawl."""
+
+    def test_a_prompt_of_unbroken_text_is_kept_quickly(self):
+        import random
+        import string
+        import time
+        rnd = random.Random(7)
+        blobs = {"one long word": "a" * 150_000,
+                 "dashed": "a-" * 75_000,
+                 "base64 image": "".join(rnd.choice(string.ascii_letters + string.digits) for _ in range(150_000)),
+                 "after a key": "password:" + "a" * 150_000,
+                 "after a scheme": "http" + "s" * 150_000}
+        s = Session(self.project)
+        s.start()
+        for name, blob in blobs.items():
+            with self.subTest(blob=name):
+                t0 = time.monotonic()
+                r = s.say(blob)
+                self.assertEqual(r.code, 0, r)
+                self.assertLess(time.monotonic() - t0, 3.0)
+                self.assertTrue((self.project.store / ".state" / "turn.json").exists())
 
 
 class RefusedWhenItStillLooksLikeASecret(Kept):
