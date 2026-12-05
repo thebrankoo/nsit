@@ -13,6 +13,8 @@ How it works:
   - The reason it gives asks Claude to record the lesson, or to run `nsit skip` and finish without mentioning it.
 - **No verdict yet** (the judge was slow or failed): fall back to the high-precision patterns only. Unconfirmed remarks are saved as drafts.
 
+The patterns and the judge run only on typed messages, not on messages Claude Code starts on its own (#16, [ADR 0009](0009-only-typed-messages-teach.md)).
+
 This extends ADR 0001, which kept "a cheap model check at `Stop`" open as an add-on. The check still decides at `Stop`, but it starts on the user's message. The README must explain the model call: what is sent (the user's message, after secret redaction), where it goes and why.
 
 ## Considered Options

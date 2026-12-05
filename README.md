@@ -36,14 +36,20 @@ Everything is in the project, under `.claude/nsit/`. Nothing is written to your 
 | `.claude/nsit/log.jsonl` | Append-only history of every change to the lessons | committed |
 | `.claude/nsit/drafts/D-0001.md` | Remarks flagged as lessons but never recorded | gitignored |
 | `.claude/nsit/failures.json` | The latest failed commands, kept across sessions | gitignored |
-| `.claude/nsit/.state/` | Session scratch (the current turn, what was already shown, judge verdicts); cleared at every session start | gitignored |
+| `.claude/nsit/.state/` | Session scratch (the current turn, what was already shown, judge verdicts, the skip record `skipped.jsonl`, and `crons-*.json`, SHA-256 hashes of each session's scheduled prompts); cleared at every session start, except that the hashes survive compaction | gitignored |
 | `.claude/nsit/.gitignore` | Created by the plugin to keep the gitignored items above out of git | committed |
 
 The plugin edits `CLAUDE.md` or `.claude/rules/` only to fix an existing line in place, through Claude's own Edit tool, so you approve each edit. It never adds a lesson to them. Secrets (keys, tokens, passwords) are redacted before anything is written, and nothing is copied from conversation transcripts.
 
+## Only what you type teaches
+
+Claude Code also starts turns on its own: a background agent reporting back, another session's message, a message after a usage limit, a scheduled task or `/loop` run. A message like that is never saved as a turn, never becomes a lesson or a draft, never gets a nudge or a send-back, never goes to the model check, and never counts as a repeated correction. It still gets the task-scoped lessons that match its text. The pending message you typed is left alone while it arrives.
+
+How the plugin tells (ADR 0009): the `source` field of the hook payload, once Claude Code sends it; else a known wrapper at the start of the text (`<task-notification>`, `Another Claude session sent a message:`, ...); else the text of a scheduled prompt listed by this session's last `Stop`. Of those prompts only SHA-256 hashes are kept, in `.claude/nsit/.state/crons-*.json`. Each message skipped adds one line to `.claude/nsit/.state/skipped.jsonl`: time, session, prompt id, kind and signal, never its text. If nothing says a message was not typed, it counts as typed. A bare `/loop` and scheduled tasks the plugin cannot see therefore still teach.
+
 ## The model call
 
-Most lessons are caught by phrase patterns in the `UserPromptSubmit` hook ("from now on", "until the redesign is merged", "I told you"). Patterns alone miss lessons said in passing, so the plugin also asks a small model, in the background, whether each message holds a lesson (ADR 0004).
+Most lessons are caught by phrase patterns in the `UserPromptSubmit` hook, on messages you typed ("from now on", "until the redesign is merged", "I told you"). Patterns alone miss lessons said in passing, so the plugin also asks a small model, in the background, whether each message holds a lesson (ADR 0004).
 
 - **What is sent.** The person's message, after secret redaction (keys, tokens, passwords and the like become `[REDACTED:...]`) and cut to 4000 characters, inside a short fixed instruction: answer `LESSON` or `NONE`. Nothing else: no files, no lesson text, no conversation history, no tool output. A message that still looks like a secret after redaction is not sent at all, and neither is a blank one.
 - **Where it goes.** The plugin runs `claude -p --model haiku --tools "" --setting-sources ""` on the person's machine, as a detached background process: Claude Code's own headless mode, with Haiku, through the person's existing Claude Code login. It has no tools, loads no settings, plugins, hooks or project files, and runs from the system temp folder, not the project. The plugin has no server and no API key of its own.
