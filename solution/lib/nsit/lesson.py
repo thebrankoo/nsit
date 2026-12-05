@@ -39,23 +39,34 @@ EXAMPLE = ('{"rule": "...", "why": "...", "source": {"by": "user", "words": "<th
            '"scope": {"paths": ["src/billing/**"]}}')
 
 
+# Characters that str.splitlines() treats as a line break but json.dumps(ensure_ascii=False) leaves as they are.
+_LINE_BREAKS = {"\u0085": "\\u0085", "\u2028": "\\u2028", "\u2029": "\\u2029"}
+
+
+def _one_line_json(value):
+    """One JSON value on one line. U+2028, U+2029 and U+0085 are written as escapes (the JSON means the same)
+    so that no reader that cuts lines on them can split a field in two."""
+    return json.dumps(value, ensure_ascii=False).translate(str.maketrans(_LINE_BREAKS))
+
+
 def dump(fm):
     lines = ["---"]
     for k in KEYS:
         if k in OPTIONAL and fm.get(k) is None:
             continue
-        lines.append(f"{k}: {json.dumps(fm.get(k), ensure_ascii=False)}")
+        lines.append(f"{k}: {_one_line_json(fm.get(k))}")
     for k in fm:  # keys someone added by hand are kept, after the known ones
         if k not in KEYS:
-            lines.append(f"{k}: {json.dumps(fm[k], ensure_ascii=False)}")
+            lines.append(f"{k}: {_one_line_json(fm[k])}")
     lines.append("---")
     return "\n".join(lines) + "\n\n" + render.body(fm)
 
 
 def parse(text):
     """Frontmatter of a lesson file as a dict. Raises ValueError if there is none."""
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
+    # Not splitlines(): it also cuts at U+2028, U+2029 and U+0085, which can sit inside a field. A "\r" is stripped below.
+    lines = text.split("\n")
+    if lines[0].strip() != "---":
         raise ValueError("no frontmatter")
     fm = {}
     for line in lines[1:]:

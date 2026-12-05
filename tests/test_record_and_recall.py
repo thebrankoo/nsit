@@ -123,5 +123,81 @@ class LessonFile(PluginTest):
         self.assertNotIn("stale body", text)
 
 
+class LineSeparators(PluginTest):
+    """Issue #21: U+2028, U+2029 and U+0085 inside a field must not cut its frontmatter line in two."""
+    SEPARATORS = ["\u2028", "\u2029", "\u0085"]
+    WORDS = "keep money\u2028as integer cents,\u2029floats\u0085bit us"
+    RULE = "Keep money\u2028amounts\u2029as\u0085integer cents."
+
+    def frontmatter(self, f):
+        return f.read_text(encoding="utf-8").split("\n---\n")[0]
+
+    def test_separators_in_the_persons_words_are_saved_escaped_on_one_line(self):
+        s = Session(self.project)
+        s.start()
+        s.say(self.WORDS)
+        r = s.add(lesson(source={"by": "user", "words": self.WORDS}))
+        self.assertEqual(r.code, 0, r)
+
+        front = self.frontmatter(self.project.lesson_files()[0])
+        for sep in self.SEPARATORS:
+            self.assertNotIn(sep, front)
+        source = [l for l in front.split("\n") if l.startswith("source:")]
+        self.assertEqual(len(source), 1, front)
+        self.assertEqual(json.loads(source[0].split(":", 1)[1])["words"], self.WORDS)
+
+        ctx = Session(self.project).start().context()
+        self.assertIn("Keep money amounts as integer cents.", ctx)
+        self.assertIn("Keep money amounts as integer cents.", self.project.nsit("list").out)
+
+    def old_file(self):
+        """A lesson file as the plugin used to write it: the separators raw inside the rule, the person's words
+        and a key someone added by hand. The body is stale, so the next session start rewrites the file."""
+        s = Session(self.project)
+        s.start()
+        s.say(self.WORDS)
+        s.add(lesson(source={"by": "user", "words": self.WORDS}))
+        f = self.project.lesson_files()[0]
+        front = self.frontmatter(f)
+        for sep in self.SEPARATORS:
+            front = front.replace(json.dumps(sep)[1:-1], sep)  # the escape ("\\u2028") back to the raw character
+        front = front.replace('rule: "Keep money amounts as integer cents."',
+                              "rule: " + json.dumps(self.RULE, ensure_ascii=False))
+        front += "\nreviewed_by: " + json.dumps("a\u2028teammate", ensure_ascii=False)
+        f.write_text(front + "\n---\n\nstale body\n", encoding="utf-8")
+        return f
+
+    def test_a_file_saved_with_raw_separators_loads_whole(self):
+        f = self.old_file()
+        for sep in self.SEPARATORS:
+            self.assertIn(sep, f.read_text(encoding="utf-8"))
+
+        ctx = Session(self.project).start().context()
+
+        self.assertIn(self.RULE, ctx)
+        self.assertIn(self.RULE, self.project.nsit("list").out)
+        text = f.read_text(encoding="utf-8")
+        self.assertIn("## Rule\n\n" + self.RULE, text)
+        front = self.frontmatter(f)
+        for sep in self.SEPARATORS:
+            self.assertNotIn(sep, front)
+        fields = dict(l.split(":", 1) for l in front.split("\n")[1:])
+        self.assertEqual(json.loads(fields["rule"]), self.RULE)
+        self.assertEqual(json.loads(fields["source"])["words"], self.WORDS)
+        self.assertEqual(json.loads(fields["reviewed_by"]), "a\u2028teammate")
+
+    def test_a_file_with_windows_line_endings_still_loads(self):
+        s = Session(self.project)
+        s.start()
+        s.say("keep money as integer cents")
+        s.add(lesson())
+        f = self.project.lesson_files()[0]
+        f.write_bytes(f.read_bytes().replace(b"\n", b"\r\n"))
+
+        ctx = Session(self.project).start().context()
+
+        self.assertIn("Keep money amounts as integer cents.", ctx)
+
+
 if __name__ == "__main__":
     unittest.main()
