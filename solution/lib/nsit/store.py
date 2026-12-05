@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -95,6 +96,42 @@ class Store:
         except (OSError, ValueError):
             return None
 
+    def show_once(self, agent, ranked, limit):
+        """From the lessons that apply, ranked, take up to `limit` that `agent` has not been shown yet, record
+        them as shown, and return them cleaned of secrets. `agent` is the subagent's id, or None for the main
+        agent: a subagent starts with an empty context, so it is told again what the main agent was told.
+        The record is .state/shown.json and is gone after any session start (compaction included), so
+        lessons come back once their text has left the context. Hooks of parallel tool calls run at the same
+        time: the record is read and written under a lock, so one lesson is shown once."""
+        if not ranked:
+            return []
+        self.ensure()
+        key = agent or "main"
+        with _locked(self.state_dir / "shown.lock"):
+            try:
+                record = json.loads((self.state_dir / "shown.json").read_text())
+            except (OSError, ValueError):
+                record = {}
+            if not isinstance(record, dict):
+                record = {}
+            before = record.get(key) if isinstance(record.get(key), list) else []
+            seen = list(before)
+            out = []
+            for path, fm in ranked:
+                if len(out) >= limit:
+                    break
+                if fm.get("id") in seen:
+                    continue
+                seen.append(fm.get("id"))  # a lesson that can't be made safe is not retried either
+                try:
+                    out.append(self.scrub(path, fm))
+                except redact.SecretRefused:
+                    continue
+            if seen != before:
+                record[key] = seen
+                _write_atomic(self.state_dir / "shown.json", json.dumps(record))
+        return out
+
     # --- lessons --------------------------------------------------------------------------------
 
     def lessons(self):
@@ -154,6 +191,23 @@ class Store:
         redact.guard(line, "log.jsonl")
         with open(self.log_file, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
+
+
+@contextmanager
+def _locked(path):
+    """An exclusive lock on `path` for the length of the block; no lock where the platform has none."""
+    try:
+        import fcntl
+        fh = open(path, "a")
+    except (ImportError, OSError):
+        yield
+        return
+    with fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+        except OSError:
+            pass
+        yield
 
 
 def _slug(text, n=6, max_len=48):

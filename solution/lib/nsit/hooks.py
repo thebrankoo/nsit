@@ -10,10 +10,11 @@ import os
 import shlex
 
 from . import lesson as lessonfmt
-from . import redact, render
+from . import redact, render, scope
 from .approve import is_exact_nsit
 from .store import Store, now, root_for_hook
 
+ALWAYS_ON_WARN = 8  # more always-on lessons than this crowd every session
 BIN_DIR = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "bin"))
 
 
@@ -37,6 +38,22 @@ def _context(event, text):
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
 
 
+def _agent(payload):
+    """The subagent a hook payload comes from, or None for the main agent."""
+    agent_id = payload.get("agent_id")
+    return agent_id if isinstance(agent_id, str) and agent_id else None
+
+
+def _inject(event, kind, payload, store, matches):
+    """Bring up the active lessons for which `matches(fm)` holds: those this agent has not seen yet, most
+    enforced first, at most INJECT_MAX. Say nothing if there are none."""
+    ranked = sorted(((p, fm) for p, fm in store.lessons()
+                     if fm.get("status") == "active" and matches(fm)),
+                    key=lambda item: (lessonfmt.mode_rank(item[1]), str(item[1].get("id"))))
+    shown = store.show_once(_agent(payload), ranked, render.INJECT_MAX)
+    return _context(event, render.injection(kind, shown)) if shown else None
+
+
 def session_start(payload, store):
     # Compaction happens mid-session: keep the current turn so a lesson recorded right after it still gets
     # the person's words. Every other session start clears .state/ completely.
@@ -57,7 +74,10 @@ def session_start(payload, store):
     if skipped:
         text += ("\n[nsit] Left out because a field looks like a secret: " + ", ".join(skipped)
                  + ". Tell the person to remove the secret from the lesson file by hand.")
-    return _context("SessionStart", text)
+    out = _context("SessionStart", text)
+    if len(always_on) > ALWAYS_ON_WARN:
+        out["systemMessage"] = render.always_on_warning(len(always_on))
+    return out
 
 
 def user_prompt_submit(payload, store):
@@ -70,7 +90,19 @@ def user_prompt_submit(payload, store):
         store.write_turn(turn)
     except redact.SecretRefused:  # keep who and when, never a prompt that can't be made safe
         store.write_turn({**turn, "prompt": ""})
-    return None
+    return _inject("UserPromptSubmit", "tasks", payload, store,
+                   lambda fm: scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt))
+
+
+def post_tool_use(payload, store):
+    """After Claude reads or searches a path, bring up the lessons for that path. Claude has read before
+    editing in every prototype run, and context added here lands before its next edit."""
+    hit = scope.touched(payload.get("tool_name"), payload.get("tool_input"), payload.get("cwd"), store.root)
+    if hit is None:
+        return None
+    rel, folder = hit
+    return _inject("PostToolUse", "paths", payload, store,
+                   lambda fm: scope.path_in_scope(rel, (fm.get("scope") or {}).get("paths") or [], folder))
 
 
 def pre_tool_use(payload, store):
@@ -87,6 +119,7 @@ HANDLERS = {
     "SessionStart": session_start,
     "UserPromptSubmit": user_prompt_submit,
     "PreToolUse": pre_tool_use,
+    "PostToolUse": post_tool_use,
 }
 
 

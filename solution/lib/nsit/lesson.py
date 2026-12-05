@@ -1,6 +1,7 @@
 """The lesson file: frontmatter with one `key: <JSON value>` per line (valid YAML, parsed line by line),
 and a body under five fixed headings, always generated from the frontmatter."""
 import json
+import re
 
 from . import render
 
@@ -12,6 +13,8 @@ INPUT_FREE_TEXT = FREE_TEXT | {"source", "until"}  # `source` and `until` may al
 
 INPUT_KEYS = {"rule", "why", "source", "scope", "until", "anchors", "target", "polarity"}
 SCOPE_LISTS = ("paths", "commands", "tasks")
+TASK_KEYWORDS = (2, 5)  # a task scope is 2 to 5 lowercase single words
+MODE_ORDER = {"block": 0, "gate": 1, "remind": 2}  # most enforced first
 UNTIL_KINDS = {"branch_merged", "date", "path_exists", "path_missing", "text"}
 
 EXAMPLE = ('{"rule": "...", "why": "...", "source": {"by": "user", "words": "<their words>"}, '
@@ -48,6 +51,10 @@ def parse(text):
         except ValueError:
             continue
     raise ValueError("unterminated frontmatter")
+
+
+def mode_rank(fm):
+    return MODE_ORDER.get(fm.get("mode"), MODE_ORDER["remind"])
 
 
 def is_always_on(fm):
@@ -132,6 +139,7 @@ def _scope(v, problems):
             problems.append(f"scope.{k} must be a list of strings")
             items = []
         lists[k] = [i.strip() for i in items]
+    lists["tasks"] = _keywords(lists["tasks"], problems)
     extra = set(v) - set(SCOPE_LISTS) - {"always"}
     if extra:
         problems.append(f"unknown scope keys {', '.join(sorted(extra))}: " + hint)
@@ -141,6 +149,21 @@ def _scope(v, problems):
     elif v.get("always") is not True and not named:
         problems.append("empty scope: " + hint)
     return lists
+
+
+def _keywords(words, problems):
+    """Task keywords, lowercased. A message brings the lesson up when it contains one as a whole word, so
+    each must be a single word, and the lesson needs 2 to 5 of them: one is too narrow, many match everything."""
+    if not words:
+        return words
+    low = list(dict.fromkeys(w.lower() for w in words))
+    lo, hi = TASK_KEYWORDS
+    if any(not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", w) for w in low):
+        problems.append('scope.tasks must be single words (letters, digits, - or _), e.g. "tasks": ["checkout", "cart"]: '
+                        'a message brings the lesson up when it contains one of them as a whole word')
+    elif not lo <= len(low) <= hi:
+        problems.append(f'scope.tasks needs {lo} to {hi} keywords, not {len(low)}, e.g. "tasks": ["checkout", "cart"]')
+    return low
 
 
 def _until(v, problems):

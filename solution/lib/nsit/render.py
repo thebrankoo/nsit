@@ -28,6 +28,24 @@ def one_line(fm):
     return line if len(line) <= LINE_MAX else line[: LINE_MAX - 1].rstrip() + "…"
 
 
+INJECT_MAX = 5  # lessons in one injection
+
+_HEADS = {
+    "paths": "[nsit] Lessons for the files you are working with. Apply them to the changes you make:",
+    "tasks": "[nsit] Lessons for this task. Follow them:",
+}
+
+
+def injection(kind, lessons):
+    """A header and one line per lesson, for the lessons that apply to the paths touched or the task asked."""
+    return "\n".join([_HEADS[kind], *(one_line(fm) for fm in lessons)])
+
+
+def always_on_warning(count):
+    return (f"[nsit] {count} always-on lessons are shown at the start of every session, which crowds the context. "
+            f"Scope some to paths or tasks: run `nsit list` and ask Claude to narrow the ones that don't apply everywhere.")
+
+
 def session_start(always_on):
     """The standing instruction, then the always-on lessons as one line each. The whole output stays within
     DIGEST_LINES lines and DIGEST_CHARS characters; lessons that don't fit become one count line."""
