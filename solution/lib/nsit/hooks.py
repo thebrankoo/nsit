@@ -1,5 +1,8 @@
 """Hook dispatcher: one entry point for every hook event, routed by `hook_event_name`.
 
+The payload's transcript file is never opened: it holds the person's account details, and nothing the plugin
+needs. Everything it keeps comes from the prompt, the tool call and the lesson Claude sends, all redacted.
+
 Prints hook output JSON or nothing. The caller (hooks/dispatch.py) swallows every error and exits 0.
 """
 import json
@@ -7,7 +10,7 @@ import os
 import shlex
 
 from . import lesson as lessonfmt
-from . import render
+from . import redact, render
 from .approve import is_exact_nsit
 from .store import Store, now, root_for_hook
 
@@ -40,12 +43,21 @@ def session_start(payload, store):
     keep = ("turn.json",) if payload.get("source") == "compact" else ()
     store.clear_state(keep=keep)
     _put_cli_on_path()
-    always_on = []
+    always_on, skipped = [], []
     for path, fm in store.lessons():
+        try:
+            fm = store.scrub(path, fm)
+        except redact.SecretRefused as e:
+            skipped.append(f"{fm.get('id')} ({e.field})")
+            continue
         store.rerender(path, fm)
         if fm.get("status") == "active" and lessonfmt.is_always_on(fm):
             always_on.append(fm)
-    return _context("SessionStart", render.session_start(always_on))
+    text = render.session_start(always_on)
+    if skipped:
+        text += ("\n[nsit] Left out because a field looks like a secret: " + ", ".join(skipped)
+                 + ". Tell the person to remove the secret from the lesson file by hand.")
+    return _context("SessionStart", text)
 
 
 def user_prompt_submit(payload, store):

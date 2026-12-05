@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import lesson as lessonfmt
+from . import redact
 
 STORE_DIR = Path(".claude") / "nsit"
 GITIGNORE = ".state/\n"
@@ -84,7 +85,9 @@ class Store:
 
     def write_turn(self, turn):
         self.ensure()
-        _write_atomic(self.state_dir / "turn.json", json.dumps(turn))
+        text = json.dumps(redact.clean(turn))
+        redact.guard(text, ".state/turn.json")
+        _write_atomic(self.state_dir / "turn.json", text)
 
     def read_turn(self):
         try:
@@ -119,9 +122,21 @@ class Store:
     def write_lesson(self, fm, path=None):
         """Write a lesson file; the body is always generated from the frontmatter."""
         self.ensure()
+        fm = redact.clean(fm, free=lessonfmt.FREE_TEXT)
         path = path or self.lessons_dir / f"{fm['id']}-{_slug(fm['rule'])}.md"
-        _write_atomic(path, lessonfmt.dump(fm))
+        text = lessonfmt.dump(fm)
+        redact.guard(text, str(path.name))
+        _write_atomic(path, text)
         return path
+
+    def scrub(self, path, fm):
+        """A lesson read from disk, made safe to show: secrets redacted in the file (and logged) and the
+        cleaned frontmatter returned. Raises redact.SecretRefused if a field that can't be redacted holds one."""
+        cleaned = redact.clean(fm, free=lessonfmt.FREE_TEXT)
+        if cleaned != fm:
+            self.write_lesson(cleaned, path)
+            self.append_log({"action": "redact", "id": fm.get("id")})
+        return cleaned
 
     def rerender(self, path, fm):
         """Regenerate a lesson's body from its frontmatter if it drifted, and log that. True if rewritten."""
@@ -133,8 +148,10 @@ class Store:
 
     def append_log(self, entry):
         self.ensure()
+        line = json.dumps(redact.clean({"time": now(), **entry}), ensure_ascii=False)
+        redact.guard(line, "log.jsonl")
         with open(self.log_file, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"time": now(), **entry}, ensure_ascii=False) + "\n")
+            fh.write(line + "\n")
 
 
 def _slug(text, n=6, max_len=48):

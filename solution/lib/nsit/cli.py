@@ -3,6 +3,7 @@ so Claude can fix the call in the same turn."""
 import json
 
 from . import lesson as lessonfmt
+from . import redact
 from .store import Store, now, root_for_cli
 
 USAGE = """usage: nsit <command>
@@ -48,11 +49,19 @@ def add(store, args, stdin, stdout, stderr):
         stderr.write(f"nsit add: the lesson is not valid JSON ({e}). Nothing was recorded.\n")
         return 2
     try:
+        data = redact.clean(data, free=lessonfmt.INPUT_FREE_TEXT)
+    except redact.SecretRefused as e:
+        return _refuse(stderr, e)
+    try:
         fm = lessonfmt.from_input(data, store.read_turn(), store.next_id(), now())
     except lessonfmt.Invalid as e:
         stderr.write("nsit add: nothing was recorded. Fix this and run it again:\n"
                      + "".join(f"  - {p}\n" for p in e.problems))
         return 2
+    try:
+        fm = redact.clean(fm, free=lessonfmt.FREE_TEXT)
+    except redact.SecretRefused as e:
+        return _refuse(stderr, e)
     path = store.write_lesson(fm)
     store.append_log({"action": "add", "id": fm["id"], "session": fm["source"].get("session"),
                       "lesson": fm})
@@ -60,6 +69,12 @@ def add(store, args, stdin, stdout, stderr):
              else "shown where its scope applies")
     stdout.write(f"Recorded {fm['id']}: {fm['rule']} ({where}). File: {path.relative_to(store.root)}\n")
     return 0
+
+
+def _refuse(stderr, e):
+    stderr.write(f"nsit add: nothing was recorded. {e.field!r} still looks like a secret ({', '.join(e.kinds)}). "
+                 "Refer to it instead of copying it (\"the API key in .env\"), then run it again.\n")
+    return 2
 
 
 def list_(store, stdout):

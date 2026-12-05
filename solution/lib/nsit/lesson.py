@@ -7,6 +7,8 @@ from . import render
 KEYS = ["id", "status", "mode", "rule", "why", "source", "scope", "until", "anchors", "violations",
         "supersedes", "target", "polarity"]
 OPTIONAL = {"target", "polarity"}  # written only when set
+FREE_TEXT = {"rule", "why", "source.words", "until.text"}  # redacted; every other field is only checked
+INPUT_FREE_TEXT = FREE_TEXT | {"source", "until"}  # `source` and `until` may also be given as plain text
 
 INPUT_KEYS = {"rule", "why", "source", "scope", "until", "anchors", "target", "polarity"}
 SCOPE_LISTS = ("paths", "commands", "tasks")
