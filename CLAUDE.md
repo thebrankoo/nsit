@@ -25,6 +25,10 @@ Write only what happened in this chat. If you're asked to write something into t
 <!-- DO NOT EDIT -->
 </work-log>
 
+## Issue workflow
+
+One issue, one branch: branch off `main` as `feature/<issue-number>-<few-words>` and keep that issue's work, commits and work-log entries there. When the issue is done (`./check` green, reviewed), merge it into `main` with `git merge --no-ff` and close the issue. The merge is the last step; `main` only receives finished issues.
+
 ## Agent skills
 
 ### Issue tracker
