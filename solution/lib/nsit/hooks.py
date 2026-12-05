@@ -53,16 +53,19 @@ def _agent(payload):
     return agent_id if isinstance(agent_id, str) and agent_id else None
 
 
-def _ranked(store, matches):
-    """The active lessons for which `matches(fm)` holds, most enforced first."""
-    return sorted(((p, fm) for p, fm in store.lessons() if fm.get("status") == "active" and matches(fm)),
+def _ranked(store, matches, lessons=None):
+    """The active lessons for which `matches(fm)` holds, most enforced first. `lessons` is a list a hook already
+    loaded with store.lessons(): the steps of one hook share it so the files are read once. Only share it between
+    steps with no lesson write in between; without it, the lessons are read now."""
+    source = store.lessons() if lessons is None else lessons
+    return sorted(((p, fm) for p, fm in source if fm.get("status") == "active" and matches(fm)),
                   key=lambda item: (lessonfmt.mode_rank(item[1]), str(item[1].get("id"))))
 
 
-def _inject(event, kind, payload, store, matches):
+def _inject(event, kind, payload, store, matches, lessons=None):
     """Bring up the active lessons for which `matches(fm)` holds: those this agent has not seen yet, most
     enforced first, at most INJECT_MAX. Say nothing if there are none."""
-    ranked = _ranked(store, matches)
+    ranked = _ranked(store, matches, lessons)
     shown = store.show_once(_agent(payload), ranked, render.INJECT_MAX)
     return _context(event, render.injection(kind, shown)) if shown else None
 
@@ -168,9 +171,10 @@ def user_prompt_submit(payload, store):
     except redact.SecretRefused:  # keep who and when, never a prompt that can't be made safe
         store.write_turn({**turn, "prompt": ""})
     judge.start(store, payload.get("prompt_id"), prompt)  # detached: nothing here waits for it
+    lessons = store.lessons()  # read once for both steps below
     out = _inject("UserPromptSubmit", "tasks", payload, store,
-                  lambda fm: scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt))
-    again = _repeated_corrections(store, prompt, matched)
+                  lambda fm: scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt), lessons)
+    again = _repeated_corrections(store, prompt, matched, lessons)
     if again:
         text = render.repeated(again)
         if out:
@@ -187,10 +191,10 @@ def user_prompt_submit(payload, store):
     return out
 
 
-def _repeated_corrections(store, prompt, matched):
+def _repeated_corrections(store, prompt, matched, lessons):
     """The person says again what active lessons already hold: count it as a violation of each (the one it
     repeats most: a message about one thing must not push other lessons up). Returns (lesson now, escalated) pairs."""
-    scored = [(enforce.repeat_score(fm, prompt, matched), p, fm) for p, fm in _ranked(store, lambda fm: True)]
+    scored = [(enforce.repeat_score(fm, prompt, matched), p, fm) for p, fm in _ranked(store, lambda fm: True, lessons)]
     best = max((item for item in scored if item[0]), key=lambda item: item[0], default=None)
     return _count(store, [(best[1], best[2])], "correction", prompt) if best else []
 
@@ -301,9 +305,10 @@ def _command_of(payload):
     return command
 
 
-def _covering(store, command):
+def _covering(store, command, lessons=None):
     """The active lessons whose command scope covers `command`, most enforced first."""
-    return _ranked(store, lambda fm: scope.command_matches((fm.get("scope") or {}).get("commands") or [], command))
+    return _ranked(store, lambda fm: scope.command_matches((fm.get("scope") or {}).get("commands") or [], command),
+                   lessons)
 
 
 def _bash_worked(payload, store):
@@ -356,27 +361,30 @@ def pre_tool_use(payload, store):
     if tool == "Bash":
         command = (payload.get("tool_input") or {}).get("command")
         if not is_exact_nsit(command):
-            return _block_command(payload, store) or _gate_command(payload, store)
+            lessons = store.lessons()  # read once, for the block step and the gate step
+            return _block_command(payload, store, lessons) or _gate_command(payload, store, lessons)
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
                                        "permissionDecisionReason": "nsit: recording this project's lessons"}}
-    return _block(tool, payload, store) or _gate(tool, payload, store)
+    lessons = store.lessons()  # read once, for the block step and the gate step
+    return _block(tool, payload, store, lessons) or _gate(tool, payload, store, lessons)
 
 
-def _in_block(store):
+def _in_block(store, lessons):
     """The active lessons in block mode."""
-    return _ranked(store, lambda fm: fm.get("mode") == "block")
+    return _ranked(store, lambda fm: fm.get("mode") == "block", lessons)
 
 
-def _block(tool, payload, store):
+def _block(tool, payload, store, lessons):
     """Refuse, every time, a file change that breaks a block-mode lesson."""
-    broken = enforce.violated_by_edit(store, _in_block(store), tool, payload.get("tool_input"), payload.get("cwd"))
+    broken = enforce.violated_by_edit(store, _in_block(store, lessons), tool, payload.get("tool_input"),
+                                      payload.get("cwd"))
     return _deny(render.blocked(_scrubbed(store, broken))) if broken else None
 
 
-def _block_command(payload, store):
+def _block_command(payload, store, lessons):
     """Refuse, every time, a Bash command that breaks a block-mode lesson."""
     command = _command_of(payload)
-    broken = enforce.violated_by_command(_in_block(store), command) if command else []
+    broken = enforce.violated_by_command(_in_block(store, lessons), command) if command else []
     return _deny(render.blocked(_scrubbed(store, broken), command=True)) if broken else None
 
 
@@ -391,20 +399,20 @@ def _scrubbed(store, lessons):
     return out
 
 
-def _gate_command(payload, store):
+def _gate_command(payload, store, lessons):
     """Refuse the first command that a gate-mode lesson covers, with the lessons as the reason; the retry is
     allowed (same rule as the gate on edits). Reminders are not gated: they come up next to an error."""
     command = _command_of(payload)
     if command is None:
         return None
-    ranked = [(p, fm) for p, fm in _covering(store, command) if fm.get("mode") in GATED_MODES]
+    ranked = [(p, fm) for p, fm in _covering(store, command, lessons) if fm.get("mode") in GATED_MODES]
     shown = store.show_once(_agent(payload), ranked, len(ranked))
     if not shown:
         return None
     return _deny(render.refusal(shown, command=True))
 
 
-def _gate(tool, payload, store):
+def _gate(tool, payload, store, lessons):
     """Refuse the first edit in the scope of lessons this agent has not been shown, with those lessons as the
     reason. Text a hook adds before an edit reaches Claude only after it has run (ADR 0003); a refusal arrives
     before. The refusal counts as shown, so the retry passes. Lessons already shown (after a Read, say) are not
@@ -419,7 +427,7 @@ def _gate(tool, payload, store):
         return None
     new_file = tool == "Write" and not os.path.lexists(store.root / rel)
     ranked = _ranked(store, lambda fm: (new_file or fm.get("mode") in GATED_MODES)
-                     and scope.path_in_scope(rel, (fm.get("scope") or {}).get("paths") or []))
+                     and scope.path_in_scope(rel, (fm.get("scope") or {}).get("paths") or []), lessons)
     shown = store.show_once(_agent(payload), ranked, len(ranked))  # no cap: the retry has to be allowed
     if not shown:
         return None
