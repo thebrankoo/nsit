@@ -5,13 +5,15 @@ something a teammate should be told to follow) holding the person's exact words,
 the plugin keeps. The next session start lists the drafts so Claude can complete one with `nsit add` or drop it
 with `nsit discard`.
 
-A flagged turn becomes a draft when it ends unrecorded (the send-back at Stop did not help, the person sent
+A turn whose message looks like a lesson (a phrase pattern matched, or the background judge said so, see judge.py)
+becomes a draft when it ends unrecorded (the send-back at Stop did not help, the person sent
 another message, the session ended, or the context is about to be compacted). `flush` is the one place that
 decides, and it is safe to call again: a turn is drafted at most once.
 """
 import json
 import re
 
+from . import judge
 from . import lesson as lessonfmt
 from . import redact
 from .store import now
@@ -47,7 +49,7 @@ def flush(store):
     """Save the current turn as a draft if it was flagged and never recorded. Returns the draft (frontmatter)
     if one was made now, else None. A turn with no safe words (its message looked like a secret) makes none."""
     turn = store.read_turn()
-    if not turn or not turn.get("flagged") or turn.get("recorded") or turn.get("drafted"):
+    if not turn or turn.get("recorded") or turn.get("drafted") or not judge.is_likely_lesson(store, turn):
         return None
     words = " ".join((turn.get("prompt") or "").split())
     if not words:
@@ -57,7 +59,7 @@ def flush(store):
         words = words[: WORDS_MAX - 1].rstrip() + "…"
     fm = {"id": _next_id(store), "status": "draft", "words": words, "by": "user",
           "session": turn.get("session_id"), "time": turn.get("time") or now(),
-          "matched": turn.get("flagged")}
+          "matched": (turn.get("flagged") or []) + (["judge"] if judge.verdict(store, turn) == judge.LESSON else [])}
     try:
         _write(store, fm)
     except redact.SecretRefused:

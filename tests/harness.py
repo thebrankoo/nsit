@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 import uuid
 from pathlib import Path
@@ -45,7 +46,8 @@ class Result:
 class Project:
     def __init__(self, root):
         self.root = Path(root)
-        self.env_extra = {"NSIT_NOW": FIXED_NOW}
+        # No model call in tests unless one asks for it: NSIT_JUDGE is the judge command (ADR 0004), "off" is none.
+        self.env_extra = {"NSIT_NOW": FIXED_NOW, "NSIT_JUDGE": "off"}
 
     @classmethod
     def make(cls, testcase):
@@ -101,6 +103,21 @@ class Project:
         """The current turn as the plugin keeps it between hooks (.state/turn.json), or None."""
         f = self.store / ".state" / "turn.json"
         return json.loads(f.read_text()) if f.exists() else None
+
+    def verdict_files(self):
+        """The judge's verdicts kept in .state/, one file per prompt_id."""
+        d = self.store / ".state"
+        return sorted(d.glob("judge-*.json")) if d.is_dir() else []
+
+    def wait_for_verdict(self, timeout=15):
+        """The judge runs in the background: wait until it has written a verdict. Returns the file, or None."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            files = self.verdict_files()
+            if files:
+                return files[-1]
+            time.sleep(0.05)
+        return None
 
     def log(self):
         f = self.store / "log.jsonl"
