@@ -151,6 +151,20 @@ class Session:
                             "tool_input": {"command": command, "description": "run"},
                             "tool_use_id": "toolu_" + uuid.uuid4().hex[:20]})
 
+    def pre_edit(self, rel, tool="Edit", agent_id=None, **extra):
+        """Claude is about to change a file (Edit, Write, MultiEdit or NotebookEdit): the PreToolUse payload."""
+        key = "notebook_path" if tool == "NotebookEdit" else "file_path"
+        tool_input = {key: str(self.p.root / rel) if not rel.startswith("/") else rel}
+        tool_input.update({"Edit": {"old_string": "a", "new_string": "b"}, "Write": {"content": "x"},
+                           "MultiEdit": {"edits": [{"old_string": "a", "new_string": "b"}]},
+                           "NotebookEdit": {"new_source": "x"}}[tool])
+        tool_input.update(extra)
+        payload = {**self._base("PreToolUse"), "permission_mode": "default", "prompt_id": self.prompt_id,
+                   "tool_name": tool, "tool_input": tool_input, "tool_use_id": "toolu_" + uuid.uuid4().hex[:20]}
+        if agent_id:
+            payload.update(agent_id=agent_id, agent_type="general-purpose")
+        return self.p.hook(payload)
+
     def add(self, lesson):
         """Claude records a lesson: the PreToolUse check, then the CLI itself."""
         return self.p.nsit("add", stdin=json.dumps(lesson))

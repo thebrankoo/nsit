@@ -138,6 +138,19 @@ def touched(tool_name, tool_input, cwd, root):
     return (rel, True) if rel is not None else None
 
 
+_EDIT_PATH_KEY = {"Edit": "file_path", "Write": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
+
+
+def edit_target(tool_name, tool_input, cwd, root):
+    """The project-relative path an Edit, Write, MultiEdit or NotebookEdit is about to change, or None (another
+    tool, an odd payload, or a file outside the project)."""
+    key = _EDIT_PATH_KEY.get(tool_name)
+    if key is None or not isinstance(tool_input, dict) or not isinstance(tool_input.get(key), str):
+        return None
+    rel = _relative(tool_input[key], cwd, root)
+    return rel or None
+
+
 def _relative(path, cwd, root):
     """`path` relative to the project folder, in posix form ("" for the folder itself); None if it is outside."""
     try:
