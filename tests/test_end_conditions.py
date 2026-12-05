@@ -158,6 +158,22 @@ class BranchMerged(EndTest):
         self.assertEqual(len(self.project.lesson_files()), 1)
 
 
+    def test_a_branch_made_after_the_lesson_is_not_merged_just_by_existing(self):
+        s = self.record(until(kind="branch_merged", branch="feature/later"))
+        self.git("checkout", "-q", "-b", "feature/later")
+        self.assertEqual(s.bash_ok("git checkout -b feature/later").out, "")
+        self.git("checkout", "-q", self.trunk)
+        self.assertEqual(s.bash_ok("git checkout main").out, "")
+        self.assertEqual(self.archived(), [])
+        self.git("checkout", "-q", "feature/later")
+        (self.project.root / "later.txt").write_text("x\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "work")
+        self.git("checkout", "-q", self.trunk)
+        self.git("merge", "-q", "--no-ff", "-m", "Merge branch 'feature/later'", "feature/later")
+        self.assertIn("L-0001", s.bash_ok("git merge feature/later").context())
+
+
 class ClockAndPaths(EndTest):
     def test_a_date_ends_the_lesson_on_that_day_and_not_before(self):
         self.record(until(kind="date", date="2026-12-24"))

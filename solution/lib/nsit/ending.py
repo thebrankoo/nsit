@@ -22,6 +22,7 @@ from .redact import SecretRefused
 GIT_MOVES = re.compile(r"\bgit\b(?:\s+-{1,2}[\w-]+(?:=\S+)?(?:\s+[^\s-]\S*)?)*\s+(?:merge|pull|checkout|switch)\b")
 MERGES_LOOKED_AT = 2000
 BASE_LENGTH = 12
+NO_BRANCH_YET = "none"  # until.base of a branch that did not exist when the lesson was recorded
 
 
 def moves_the_work(command):
@@ -74,7 +75,9 @@ def on_add(store, fm):
         return
     if until.get("kind") == "branch_merged":
         tip = _tip(store.root, until["branch"])
-        if tip and _is_ancestor(store.root, tip):
+        if tip is None:
+            until["base"] = NO_BRANCH_YET  # made later, it can't be told from a branch with no work: only a merge commit counts
+        elif _is_ancestor(store.root, tip):
             until["base"] = tip[:BASE_LENGTH]  # short: a full hash would look like a secret
     reason = met(store.root, until, store.today())
     if reason:
@@ -121,7 +124,7 @@ def _branch_merged(root, until):
         if (tip and tip in hashes.split()[2:]) or _names_branch(subject, branch):
             return f"merged in {short}: {subject}"
     base = until.get("base")
-    if tip and not (base and tip.startswith(base)) and _git(root, "symbolic-ref", "--short", "-q", "HEAD") != f"{branch}\n" \
+    if tip and base != NO_BRANCH_YET and not (base and tip.startswith(base)) and _git(root, "symbolic-ref", "--short", "-q", "HEAD") != f"{branch}\n" \
             and _is_ancestor(root, tip):
         here = (_git(root, "rev-parse", "--short", "HEAD") or "").strip()
         return f"branch {branch} is part of the checked-out branch (fast-forward, now at {here})"
