@@ -9,7 +9,7 @@ import json
 import os
 import shlex
 
-from . import drafts, ending, enforce, failures, judge, patterns, stale
+from . import drafts, ending, enforce, failures, judge, origin, patterns, stale
 from . import lesson as lessonfmt
 from . import redact, render, scope
 from .approve import is_exact_nsit
@@ -72,7 +72,7 @@ def session_start(payload, store):
     # the person's words. Every other session start clears .state/ completely.
     keep = ()
     if payload.get("source") == "compact":
-        keep = ("turn.json", *(f.name for f in judge.verdict_files(store)))
+        keep = ("turn.json", *(f.name for f in judge.verdict_files(store)), *store.cron_files())
     drafts.flush(store)  # a flagged remark whose turn never reached Stop must not die with .state/
     store.clear_state(keep=keep)
     _put_cli_on_path()
@@ -146,6 +146,17 @@ def user_prompt_submit(payload, store):
     prompt = payload.get("prompt")
     if not isinstance(prompt, str):
         return None
+    # Only a typed message teaches (ADR 0009, signals and their order in origin.py). When in doubt it is typed:
+    # a message Claude Code started on its own is told apart only by signals that are undocumented or missing,
+    # so a miss costs nothing but a rare wrong source, and a false alarm would lose a real lesson. A message
+    # that was not typed gets the task-scoped lessons that match its text and nothing else: it must not close
+    # out the pending typed turn, so no flush, no new turn, no judge, no nudge, no repeated correction.
+    sid = payload.get("session_id")
+    not_typed = origin.classify(prompt, payload.get("source"), store.read_crons(sid) if isinstance(sid, str) else None)
+    if not_typed:
+        store.record_skip(sid, payload.get("prompt_id"), *not_typed)
+        return _inject("UserPromptSubmit", "tasks", payload, store,
+                       lambda fm: scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt))
     drafts.flush(store)  # the previous turn, if it ended without a lesson or a skip (an interrupt, say)
     judge.forget_other_turns(store, payload.get("prompt_id"))  # after the flush: it reads that turn's verdict
     matched = patterns.flag(prompt)
@@ -188,7 +199,12 @@ def stop(payload, store):
     """Claude finished its reply. If nothing was recorded or skipped and the person's message looks like a lesson
     (the background judge said so, or a high-precision phrase pattern matched), send Claude back once; if it still
     isn't, keep the remark as a draft. A message only a weak pattern flagged, with no verdict yet, is not sent
-    back (ADR 0004): it is kept as a draft if the turn ends unrecorded."""
+    back (ADR 0004): it is kept as a draft if the turn ends unrecorded.
+
+    Every Stop first keeps this session's scheduled prompts (see origin.py): a later message that is one of them
+    was not typed. A turn started by a message that was not typed has no turn of its own, so its Stop finds the
+    typed turn with another prompt_id and sends nothing."""
+    _keep_scheduled_prompts(payload, store)
     turn = store.read_turn()
     if not turn or turn.get("recorded") or not judge.is_likely_lesson(store, turn):
         return None
@@ -204,6 +220,16 @@ def stop(payload, store):
         return None
     store.update_turn(blocked=True)
     return {"decision": "block", "reason": render.SEND_BACK}
+
+
+def _keep_scheduled_prompts(payload, store):
+    sid = payload.get("session_id")
+    crons = origin.scheduled_prompts(payload.get("session_crons"))
+    if crons is not None and isinstance(sid, str):  # a Stop without the field leaves the list as it was
+        try:
+            store.write_crons(sid, crons)
+        except OSError:
+            pass
 
 
 def pre_compact(payload, store):

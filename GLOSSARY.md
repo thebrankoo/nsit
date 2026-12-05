@@ -20,6 +20,10 @@ _Avoid_: rule, lesson
 The in-place edit of an instruction line that a lesson contradicts, that names a path that moved, or that repeats another line (`nsit fix-instructions` finds them, Claude edits, the person approves). A lesson is never appended to an instruction file.
 _Avoid_: sync, export
 
+**Typed message**:
+A message the person typed in this session. Only a typed message can become a lesson, a draft or a repeated correction; a message Claude Code starts on its own (a background agent reporting back, another session's message, a scheduled run) never does.
+_Avoid_: user message, prompt (Claude Code calls all of these prompts)
+
 **Draft**:
 A remark flagged as a likely lesson (by a phrase pattern or the judge) that was never completed into one.
 _Avoid_: pending lesson, candidate
@@ -111,7 +115,7 @@ _Avoid_: breach, miss
 Said of a lesson the plugin can judge an action against: it names a command regex, or has a target with a polarity, or names paths and says to leave them alone. Only a checkable lesson is ever blocked; any other caps at gate.
 
 **Repeated correction**:
-A message of the person that says again what an active lesson already holds. It counts as a violation of that lesson.
+A typed message that says again what an active lesson already holds. It counts as a violation of that lesson.
 _Avoid_: repeat (for the lesson itself)
 
 **Escalation**:

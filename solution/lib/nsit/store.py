@@ -6,8 +6,11 @@
     drafts/D-<n>.md          remarks flagged as lessons but never recorded (gitignored, see drafts.py)
     failures.json            the latest failed commands, kept across sessions (gitignored, see failures.py)
     .state/                  session scratch, gitignored, cleared at session start: the current turn
-                             (turn.json) and which lessons each agent was shown (shown.json, shown.lock)
+                             (turn.json), which lessons each agent was shown (shown.json, shown.lock), the
+                             hashes of each session's scheduled prompts (crons-*.json, kept across compaction)
+                             and the messages that were not typed, without their text (skipped.jsonl)
 """
+import hashlib
 import json
 import os
 import re
@@ -21,6 +24,7 @@ from . import lesson as lessonfmt
 from . import redact
 
 STORE_DIR = Path(".claude") / "nsit"
+CRONS_PREFIX = "crons-"
 GITIGNORE = [".state/", "drafts/", "failures.json", "failures.lock"]
 
 
@@ -112,6 +116,40 @@ class Store:
     def mark_recorded(self, how):
         """The turn was dealt with: `how` is "add" or "skip" ("update" joins them with its ticket). Stop then does not send Claude back."""
         self.update_turn(recorded=how)
+
+    def write_crons(self, session_id, crons):
+        """Keep the fingerprints of a session's scheduled prompts (origin.scheduled_prompts), replacing its list.
+        Hashes only: the prompts themselves are never kept."""
+        self.ensure()
+        _write_atomic(self.cron_file(session_id), json.dumps(crons))
+
+    def read_crons(self, session_id):
+        """The fingerprints kept for a session's scheduled prompts, or None."""
+        try:
+            crons = json.loads(self.cron_file(session_id).read_text())
+        except (OSError, ValueError):
+            return None
+        return crons if isinstance(crons, dict) else None
+
+    def cron_file(self, session_id):
+        return self.state_dir / (CRONS_PREFIX + hashlib.sha256(str(session_id).encode("utf-8")).hexdigest()[:24] + ".json")
+
+    def cron_files(self):
+        """Every session's scheduled-prompt fingerprints in .state/."""
+        return [f.name for f in self.state_dir.glob(CRONS_PREFIX + "*.json")] if self.state_dir.is_dir() else []
+
+    def record_skip(self, session_id, prompt_id, kind, signal):
+        """Note that a message was not typed (origin.classify) and so taught nothing: when, in which session, which
+        prompt, what kind and which signal decided. Never the message text. A line that can't be written is lost
+        quietly: the record is for the person looking, nothing depends on it."""
+        entry = {"time": now(), "session_id": _id_or_none(session_id), "prompt_id": _id_or_none(prompt_id),
+                 "kind": kind, "signal": signal}
+        try:
+            self.ensure()
+            with open(self.state_dir / "skipped.jsonl", "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry) + "\n")
+        except OSError:
+            pass
 
     def show_once(self, agent, ranked, limit):
         """From the lessons that apply, ranked, take up to `limit` that `agent` has not been shown yet, record
@@ -298,6 +336,12 @@ def _locked(path):
         except OSError:
             pass
         yield
+
+
+def _id_or_none(value):
+    """An id from a hook payload, if it looks like one (a UUID or a short token), else None: the skip record
+    holds nothing a payload could use to smuggle text in."""
+    return value if isinstance(value, str) and re.fullmatch(r"[\w.:-]{1,80}", value) else None
 
 
 def _clip(text, n):

@@ -163,15 +163,26 @@ class Session:
         return self.p.hook({**self._base("SubagentStart"), "agent_id": agent_id or "agent-" + uuid.uuid4().hex[:16],
                             "agent_type": agent_type})
 
-    def say(self, prompt):
+    def say(self, prompt, source=None):
+        """A UserPromptSubmit. `source` is the payload field Claude Code declares but does not send yet (#16);
+        left out, the payload has the 7 keys the probes logged."""
         self.prompt_id = str(uuid.uuid4())
-        return self.p.hook({**self._base("UserPromptSubmit"), "permission_mode": "default",
-                            "prompt": prompt, "prompt_id": self.prompt_id})
+        payload = {**self._base("UserPromptSubmit"), "permission_mode": "default",
+                   "prompt": prompt, "prompt_id": self.prompt_id}
+        if source is not None:
+            payload["source"] = source
+        return self.p.hook(payload)
 
-    def stop(self, active=False, last="Done."):
-        """Claude finished its reply. `active` is what Claude Code sends when the Stop was already a send-back."""
-        return self.p.hook({**self._base("Stop"), "permission_mode": "default", "prompt_id": self.prompt_id,
-                            "stop_hook_active": active, "last_assistant_message": last})
+    def stop(self, active=False, last="Done.", session_crons=None):
+        """Claude finished its reply. `active` is what Claude Code sends when the Stop was already a send-back.
+        `session_crons` are the prompts of this session's scheduled tasks (the documented Stop field, as the
+        prompt strings); left out, the payload has none."""
+        payload = {**self._base("Stop"), "permission_mode": "default", "prompt_id": self.prompt_id,
+                   "stop_hook_active": active, "last_assistant_message": last}
+        if session_crons is not None:
+            payload["session_crons"] = [{"id": f"c{i}", "schedule": "*/5 * * * *", "recurring": True, "prompt": p}
+                                        for i, p in enumerate(session_crons)]
+        return self.p.hook(payload)
 
     def pre_compact(self, trigger="auto"):
         return self.p.hook({**self._base("PreCompact"), "trigger": trigger, "custom_instructions": None})
