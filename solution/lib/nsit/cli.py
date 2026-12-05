@@ -128,7 +128,7 @@ def add(store, args, stdin, stdout, stderr):
         store.append_log({"action": "complete-draft", "draft": from_draft, "id": fm["id"]})
     elif not (failure and lessonfmt.is_failure(fm)):  # a lesson learned from a command says nothing about the remark
         _settle_turn(store, "update" if updated else "add", fm["id"])
-    where = ("always-on: shown at the start of every session" if lessonfmt.is_always_on(fm)
+    where = ("always-on: shown at the start of every session and to every subagent" if lessonfmt.is_always_on(fm)
              else "shown where its scope applies")
     rel = path.relative_to(store.root)
     hard = {"block": " In block mode: an action that breaks it is refused every time.",

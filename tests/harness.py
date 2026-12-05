@@ -158,6 +158,11 @@ class Session:
     def start(self, source="startup"):
         return self.p.hook({**self._base("SessionStart"), "source": source})
 
+    def subagent_start(self, agent_id=None, agent_type="Explore"):
+        """A subagent is starting: the SubagentStart payload (it carries the subagent's agent_id and agent_type)."""
+        return self.p.hook({**self._base("SubagentStart"), "agent_id": agent_id or "agent-" + uuid.uuid4().hex[:16],
+                            "agent_type": agent_type})
+
     def say(self, prompt):
         self.prompt_id = str(uuid.uuid4())
         return self.p.hook({**self._base("UserPromptSubmit"), "permission_mode": "default",

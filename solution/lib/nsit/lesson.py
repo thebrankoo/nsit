@@ -81,7 +81,7 @@ def is_failure(fm):
 
 def is_always_on(fm):
     """No path or task scope. A lesson learned from a failed command (its source, or the evidence it carries)
-    and scoped to commands is not: it comes up where that command fails, not at every session start."""
+    and scoped to commands is not: it comes up where that command fails, not in the always-on digest."""
     scope = fm.get("scope") or {}
     if scope.get("paths") or scope.get("tasks"):
         return False
