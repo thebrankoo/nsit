@@ -53,7 +53,8 @@ def overlapping_scopes(a, b):
 
 
 def _area(pattern):
-    """The folder a path glob starts in; a pattern with no slash matches in any folder, so it starts at the root."""
+    """The folder a path glob starts in; a pattern with no slash (also a root-anchored `/package.json`, which
+    over-reports on the safe side) is taken to start at the root, so it meets every other path scope."""
     pattern = scope_.clean(pattern)
     return scope_.literal_dir(pattern) if "/" in pattern.rstrip("/") else ""
 

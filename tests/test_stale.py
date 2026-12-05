@@ -112,11 +112,12 @@ class RenamedAnchors(StaleTest):
         self.write("fees.js", "module.exports = 1;\n")
         self.git("add", "-A")
         self.git("commit", "-qm", "fees")
-        self.record(lesson(rule="Keep money as integer cents.", scope={"paths": ["/fees.js"]}))
+        self.record(lesson(rule="Keep money as integer cents.", scope={"paths": ["/fees.js", "./src/utils/date.ts"]}))
         (self.project.root / "lib").mkdir()
         self.sh("git", "mv", "fees.js", "lib/fees.js")
         Session(self.project).start()
         self.assertIn('"/lib/fees.js"', self.keeps())
+        self.assertIn('"./src/utils/date.ts"', self.keeps())  # a glob that did not move is kept as written
 
     def test_a_command_that_moves_nothing_does_not_look(self):
         s = self.record(PRICING)

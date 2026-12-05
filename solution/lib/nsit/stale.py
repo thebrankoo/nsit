@@ -177,7 +177,8 @@ def named_paths(fm):
 
 def _repointed(fm, moves):
     """The lesson with its anchors and path globs moved to `moves` ({old: new}). A glob that matches in any
-    folder is not moved; one tied to the root keeps its leading / (`/fees.js` -> `/lib/fees.js`)."""
+    folder is not moved; one tied to the root keeps its leading / (`/fees.js` -> `/lib/fees.js`), and one that
+    did not move is kept as written."""
     def move(path, base):
         for old, new in moves.items():
             if base and (base == old or base.startswith(old + "/")):
@@ -187,7 +188,9 @@ def _repointed(fm, moves):
     def move_glob(glob):
         if not isinstance(glob, str) or scopes.any_folder(glob):
             return glob
-        return ("/" if scopes.is_rooted(glob) else "") + move(scopes.clean(glob), scopes.literal_dir(glob).rstrip("/"))
+        body = scopes.clean(glob)
+        moved = move(body, scopes.literal_dir(glob).rstrip("/"))
+        return glob if moved == body else ("/" if scopes.is_rooted(glob) else "") + moved
 
     out = dict(fm)
     for key in ("rule", "why"):  # the sentence names the path too, and Claude is shown it
