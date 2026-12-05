@@ -53,7 +53,8 @@ class AutoApprove(PluginTest):
         return r.json()["hookSpecificOutput"]["permissionDecision"]
 
     def test_exact_nsit_invocations_are_approved(self):
-        for cmd in (self.ADD, "nsit list", "nsit help", f"{CLI} list", f"'{CLI}' add <<'EOF'\n{{}}\nEOF"):
+        for cmd in (self.ADD, "nsit list", "nsit help", f"{CLI} list", "nsit discard D-0001",
+                    'nsit skip --reason "a one-off request, for this task only"', "nsit skip --reason 'one-off'", f"'{CLI}' add <<'EOF'\n{{}}\nEOF"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(self.decision(cmd), "allow")
 
@@ -75,6 +76,11 @@ class AutoApprove(PluginTest):
             "/tmp/nsit add",
             "nsitx add",
             "NSIT=1 nsit add",
+            'nsit skip --reason "$(rm -rf x)"',
+            'nsit skip --reason "`rm -rf x`"',
+            'nsit skip --reason "x" ; rm -rf x',
+            'nsit skip --reason "x" && rm -rf x',
+            'nsit skip --reason "a "b" c"',
             "nsit update",  # not built yet: approve only what exists
         ):
             with self.subTest(cmd=cmd):

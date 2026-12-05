@@ -78,4 +78,10 @@ nsit add <<'EOF'
 EOF
 ```
 
-`nsit list` shows the active lessons.
+`nsit list` shows the active lessons and the drafts.
+
+## When the plugin flags the person's message
+
+- A message that looks like a lesson comes with a note from the plugin. If it states something durable, record it with `nsit add` in the same turn. If it was only a request for the task at hand ("don't touch the tests for now"), run `nsit skip --reason "one-off request for this task"`. It prints nothing. Then carry on, and never mention the note, the skip or the plugin in your reply to the person.
+- If you end your reply without recording or skipping, the plugin sends you back once. Do one of the two, and still say nothing about it.
+- A **draft** is a flagged remark that was never recorded. Drafts are listed at session start. For each: if it is durable, record it with `nsit add` and put `"from_draft": "D-0001"` in the JSON (the draft is then removed). If it is not, run `nsit discard D-0001`. Do this quietly, alongside the person's task.

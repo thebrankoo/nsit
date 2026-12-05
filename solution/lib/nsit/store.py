@@ -2,6 +2,7 @@
 
     lessons/<id>-<slug>.md   one file per active or stale lesson (committed)
     log.jsonl                append-only change history (committed)
+    drafts/D-<n>.md          remarks flagged as lessons but never recorded (gitignored, see drafts.py)
     .state/                  session scratch, gitignored, cleared at session start: the current turn
                              (turn.json) and which lessons each agent was shown (shown.json, shown.lock)
 """
@@ -18,7 +19,7 @@ from . import lesson as lessonfmt
 from . import redact
 
 STORE_DIR = Path(".claude") / "nsit"
-GITIGNORE = ".state/\n"
+GITIGNORE = [".state/", "drafts/"]
 
 
 def now():
@@ -71,8 +72,10 @@ class Store:
         self.lessons_dir.mkdir(parents=True, exist_ok=True)
         self.state_dir.mkdir(parents=True, exist_ok=True)
         gi = self.dir / ".gitignore"
-        if not gi.exists() or ".state/" not in gi.read_text().split():
-            gi.write_text(GITIGNORE)
+        have = gi.read_text().split() if gi.exists() else []
+        missing = [line for line in GITIGNORE if line not in have]
+        if missing:
+            gi.write_text("".join(f"{line}\n" for line in have + missing))
 
     def clear_state(self, keep=()):
         if self.state_dir.is_dir():
@@ -96,6 +99,16 @@ class Store:
             return json.loads((self.state_dir / "turn.json").read_text())
         except (OSError, ValueError):
             return None
+
+    def update_turn(self, **changes):
+        """Change fields of the current turn (what a hook or the CLI learned since it was saved)."""
+        turn = self.read_turn()
+        if turn is not None:
+            self.write_turn({**turn, **changes})
+
+    def mark_recorded(self, how):
+        """The turn was dealt with: `how` is "add", "update" or "skip". Stop then does not send Claude back."""
+        self.update_turn(recorded=how)
 
     def show_once(self, agent, ranked, limit):
         """From the lessons that apply, ranked, take up to `limit` that `agent` has not been shown yet, record

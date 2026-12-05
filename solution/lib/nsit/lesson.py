@@ -11,7 +11,7 @@ OPTIONAL = {"target", "polarity"}  # written only when set
 FREE_TEXT = {"rule", "why", "source.words", "until.text"}  # redacted; every other field is only checked
 INPUT_FREE_TEXT = FREE_TEXT | {"source", "until"}  # `source` and `until` may also be given as plain text
 
-INPUT_KEYS = {"rule", "why", "source", "scope", "until", "anchors", "target", "polarity"}
+INPUT_KEYS = {"rule", "why", "source", "scope", "until", "anchors", "target", "polarity", "from_draft"}
 SCOPE_LISTS = ("paths", "commands", "tasks")
 TASK_KEYWORDS = (2, 5)  # a task scope is 2 to 5 lowercase single words
 MODE_ORDER = {"block": 0, "gate": 1, "remind": 2}  # most enforced first

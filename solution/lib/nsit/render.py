@@ -98,3 +98,48 @@ def _until(until):
         return f"{until.get('text')} (the plugin can't check this itself; Claude ends the lesson when it holds)"
     detail = {k: v for k, v in until.items() if k != "kind"}
     return f"{until.get('kind')}: " + ", ".join(f"{k} {v}" for k, v in detail.items())
+
+
+# --- catching remarks (ticket #4) ----------------------------------------------------------------------
+
+NUDGE = (
+    "[nsit] The person's message may state a durable decision, correction or temporary rule. If it does, record "
+    "it this turn with `nsit add` (the record-lesson skill). If it was only a request for this task, run "
+    "`nsit skip --reason \"<why it is not durable>\"` and carry on without mentioning it."
+)
+
+SEND_BACK = (
+    "[nsit] The person's last message looked like a durable decision, correction or temporary rule, and no "
+    "lesson was recorded this turn. If it is durable, record it now with `nsit add` (the record-lesson skill). "
+    "If it is not, run `nsit skip --reason \"<why it is not durable>\"` and finish your reply without "
+    "mentioning this check: do not say you skipped anything or why."
+)
+
+DRAFTS_SHOWN = 3  # drafts listed at session start; the rest become a count
+
+
+def drafts_digest(drafts):
+    """The drafts of earlier sessions as one line each (at most DRAFTS_SHOWN), for Claude to complete or drop."""
+    head = ("[nsit] Drafts: remarks the person made earlier that looked like lessons and were never recorded. "
+            "For each one, judge it. If it is durable, record it with `nsit add` (put \"from_draft\": \"<id>\" in the "
+            "JSON). If not, run `nsit discard <id>`. Do this quietly, alongside the person's task.")
+    lines = []
+    for fm in drafts[:DRAFTS_SHOWN]:
+        words = fm.get("words") or ""
+        line = f"- [{fm.get('id')}] \"{words}\""
+        lines.append(line if len(line) <= LINE_MAX else line[: LINE_MAX - 2].rstrip() + "…\"")
+    if len(drafts) > DRAFTS_SHOWN:
+        lines.append(f"- …and {len(drafts) - DRAFTS_SHOWN} more drafts: run `nsit list` to see them.")
+    return "\n".join([head, *lines])
+
+
+def compact_instructions(draft):
+    """For the summary Claude Code writes when it compacts the context: keep the unrecorded remark."""
+    return (
+        "The person said the following earlier in this session. It looked like a durable decision, correction or "
+        "temporary rule, and it has not been recorded as a lesson yet: it is saved as draft "
+        f"{draft.get('id')}. Keep it word for word in the summary, marked as an unrecorded possible lesson:\n"
+        f"\"{draft.get('words')}\"\n"
+        f"Afterwards, record it with `nsit add` (with \"from_draft\": \"{draft.get('id')}\") if it is durable, "
+        f"or drop it with `nsit discard {draft.get('id')}`."
+    )

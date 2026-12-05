@@ -2,6 +2,7 @@
 so Claude can fix the call in the same turn."""
 import json
 
+from . import drafts
 from . import lesson as lessonfmt
 from . import redact
 from .store import Store, now, root_for_cli
@@ -11,11 +12,14 @@ USAGE = """usage: nsit <command>
   nsit add <<'EOF'      record a lesson, given as one JSON object on stdin:
   {"rule": "...", "why": "...", "source": {"by": "user", "words": "..."}, "scope": {...}}
   EOF
-  nsit list             show the active lessons
+  nsit skip --reason "..."
+                        the person's last message was not a lesson (a one-off request): say so, silently
+  nsit discard <id>     drop a draft (D-0001) that is not worth keeping
+  nsit list             show the active lessons and the drafts
   nsit help             show this help
 
 scope is {"paths": [globs]}, {"commands": [regexes]}, {"tasks": [keywords]} (any mix),
-or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition).
+or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition), "from_draft" (the id of the draft this lesson completes).
 """
 
 
@@ -29,6 +33,10 @@ def main(argv, stdin, stdout, stderr):
         return add(store, args, stdin, stdout, stderr)
     if cmd == "list":
         return list_(store, stdout)
+    if cmd == "skip":
+        return skip(store, args, stderr)
+    if cmd == "discard":
+        return discard(store, args, stdout, stderr)
     stderr.write(f"nsit: unknown command {cmd!r}.\n\n{USAGE}")
     return 2
 
@@ -51,6 +59,11 @@ def add(store, args, stdin, stdout, stderr):
     try:
         # redact the raw input, before whitespace is collapsed: a pasted .env is recognised by its lines
         data = redact.clean(data, free=lessonfmt.INPUT_FREE_TEXT)
+        from_draft = data.pop("from_draft", None) if isinstance(data, dict) else None
+        if from_draft is not None and not (isinstance(from_draft, str) and drafts.find(store, from_draft)):
+            stderr.write(f"nsit add: nothing was recorded. There is no draft {from_draft!r}: leave out "
+                         f"\"from_draft\", or use an id from the drafts list (`nsit list`).\n")
+            return 2
         fm = lessonfmt.from_input(data, store.read_turn(), store.next_id(), now())
         path, fm = store.write_lesson(fm)
     except redact.SecretRefused as e:
@@ -61,9 +74,45 @@ def add(store, args, stdin, stdout, stderr):
         return 2
     store.append_log({"action": "add", "id": fm["id"], "session": fm["source"].get("session"),
                       "lesson": fm})
+    store.mark_recorded("add")
+    if from_draft:
+        drafts.remove(store, from_draft)
+        store.append_log({"action": "complete-draft", "draft": from_draft, "id": fm["id"]})
     where = ("always-on: shown at the start of every session" if lessonfmt.is_always_on(fm)
              else "shown where its scope applies")
     stdout.write(f"Recorded {fm['id']}: {fm['rule']} ({where}). File: {path.relative_to(store.root)}\n")
+    return 0
+
+
+def skip(store, args, stderr):
+    """The person's last message held no lesson. Silent on success: Claude's final message to the person
+    must not turn into a remark about the plugin."""
+    reason = None
+    if len(args) == 2 and args[0] == "--reason":
+        reason = args[1]
+    elif len(args) == 1 and args[0].startswith("--reason="):
+        reason = args[0][len("--reason="):]
+    if not (reason or "").strip():
+        stderr.write('nsit skip: say why, in a few words: nsit skip --reason "a one-off request for this task"\n')
+        return 2
+    turn = store.read_turn() or {}
+    try:
+        store.append_log({"action": "skip", "session": turn.get("session_id"), "reason": " ".join(reason.split())})
+    except redact.SecretRefused:
+        store.append_log({"action": "skip", "session": turn.get("session_id"), "reason": "(withheld)"})
+    store.mark_recorded("skip")
+    return 0
+
+
+def discard(store, args, stdout, stderr):
+    if len(args) != 1:
+        stderr.write("nsit discard: give the id of one draft, e.g. nsit discard D-0001 (`nsit list` shows them)\n")
+        return 2
+    if not drafts.remove(store, args[0]):
+        stderr.write(f"nsit discard: there is no draft {args[0]!r}. `nsit list` shows the drafts.\n")
+        return 2
+    store.append_log({"action": "discard-draft", "id": args[0]})
+    stdout.write(f"Discarded {args[0]}.\n")
     return 0
 
 
@@ -76,12 +125,16 @@ def _refuse(stderr, e):
 
 def list_(store, stdout):
     active = [fm for _, fm in store.lessons() if fm.get("status") == "active"]
+    pending = [fm for _, fm in drafts.all_drafts(store)]
     if not active:
         stdout.write("No active lessons.\n")
-        return 0
     for fm in active:
         scope = fm.get("scope") or {}
         named = "; ".join(f"{k}: {', '.join(scope[k])}" for k in ("paths", "commands", "tasks") if scope.get(k))
         where = "; ".join(x for x in ("always-on" if lessonfmt.is_always_on(fm) else "", named) if x)
         stdout.write(f"{fm['id']} [{fm.get('mode')}] {fm['rule']} ({where})\n")
+    if pending:
+        stdout.write("Drafts (remarks that looked like lessons and were never recorded):\n")
+        for fm in pending:
+            stdout.write(f"{fm['id']} \"{fm.get('words')}\"\n")
     return 0
