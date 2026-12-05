@@ -1,7 +1,8 @@
 """Conflict finder: before `nsit add` keeps a lesson, which active lessons might contradict or repeat it?
 
 Three signals, strongest first:
-  - the same `target` in an overlapping scope is a certain conflict (one checkable thing, two rules about it);
+  - the same `target` in an overlapping scope with opposite polarity (forbid / require) is a certain conflict; with
+    the same polarity it is a likely duplicate;
   - words in common (rule and target) in an overlapping scope is a possible conflict;
   - every lesson with the very same scope is a possible conflict, whatever its words ("use pnpm" and "use
     npm" share none): Claude decides, with the candidates in front of it.
@@ -36,8 +37,8 @@ def _named(lists):
 
 def same_scope(a, b):
     la, lb = _lists(a), _lists(b)
-    return all(sorted({_path(x) if k == "paths" else x.strip() for x in la[k]}) ==
-               sorted({_path(x) if k == "paths" else x.strip() for x in lb[k]}) for k in SCOPE_KEYS)
+    return all(sorted({scope_.clean(x) if k == "paths" else x.strip() for x in la[k]}) ==
+               sorted({scope_.clean(x) if k == "paths" else x.strip() for x in lb[k]}) for k in SCOPE_KEYS)
 
 
 def overlapping_scopes(a, b):
@@ -51,18 +52,14 @@ def overlapping_scopes(a, b):
             or bool(set(la["tasks"]) & set(lb["tasks"])))
 
 
-def _path(pattern):
-    return scope_._clean(pattern)
-
-
 def _area(pattern):
     """The folder a path glob starts in; a pattern with no slash matches in any folder, so it starts at the root."""
-    pattern = _path(pattern)
+    pattern = scope_.clean(pattern)
     return scope_.literal_dir(pattern) if "/" in pattern.rstrip("/") else ""
 
 
 def _paths_meet(x, y):
-    if _path(x) == _path(y):
+    if scope_.clean(x) == scope_.clean(y):
         return True
     dx, dy = _area(x), _area(y)
     return not dx or not dy or dx == dy or dx.startswith(dy + "/") or dy.startswith(dx + "/")
@@ -124,17 +121,18 @@ def candidates(active, new):
         target = _target(new)
         if target and target == _target(fm) and overlap:
             opposite = fm.get("polarity") and new.get("polarity") and fm["polarity"] != new["polarity"]
-            how = (f'certain conflict: both are about "{new["target"]}" and one says {fm["polarity"]}, the other '
-                   f'{new["polarity"]}' if opposite else f'certain conflict: both are about "{new["target"]}"')
-            found.append({"path": path, "lesson": fm, "certain": True, "why": how, "rank": (0, 0)})
+            how = (f'certain conflict: both are about "{new["target"]}", one forbids it and the other requires it'
+                   if opposite else f'possible duplicate: both are about "{new["target"]}"')
+            found.append({"path": path, "lesson": fm, "certain": bool(opposite), "why": how,
+                          "rank": (0 if opposite else 1, 0)})
             continue
         common = shared_words(fm, new) if overlap else []
         if common:
-            found.append({"path": path, "lesson": fm, "certain": False, "rank": (1, -len(common)),
+            found.append({"path": path, "lesson": fm, "certain": False, "rank": (2, -len(common)),
                           "why": "possible conflict: shares " + ", ".join(common)
                                  + ("; same scope" if same else "")})
         elif same:
-            found.append({"path": path, "lesson": fm, "certain": False, "rank": (2, 0),
+            found.append({"path": path, "lesson": fm, "certain": False, "rank": (3, 0),
                           "why": "possible conflict: same scope"})
     found.sort(key=lambda c: (c["rank"], c["lesson"].get("id") or ""))
     return found[:MAX_CANDIDATES]

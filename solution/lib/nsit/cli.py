@@ -100,8 +100,13 @@ def add(store, args, stdin, stdout, stderr):
                       "session": fm["source"].get("session"), "lesson": fm})
     archived = []
     for old_path, old in replaced:
-        archived.append((old["id"], store.archive_lesson(old_path, old, f"superseded by {fm['id']}",
-                                                         superseded_by=fm["id"])))
+        try:
+            archived.append((old["id"], store.archive_lesson(old_path, old, f"superseded by {fm['id']}",
+                                                             superseded_by=fm["id"])))
+        except redact.SecretRefused as e:  # the new lesson is kept; the old one stays active until it is cleaned
+            stderr.write(f"nsit add: {fm['id']} was recorded, but {old['id']} could not be archived: its "
+                         f"{e.field!r} still looks like a secret. Edit {old_path.name} to remove it, then archive it.\n")
+            continue
         store.append_log({"action": "supersede", "id": old["id"], "by": fm["id"]})
     if failure:
         failures.mark_lesson(store, failure["id"], fm["id"])
@@ -113,10 +118,9 @@ def add(store, args, stdin, stdout, stderr):
     where = ("always-on: shown at the start of every session" if lessonfmt.is_always_on(fm)
              else "shown where its scope applies")
     rel = path.relative_to(store.root)
-    if updated:
-        stdout.write(f"Updated {fm['id']}: {fm['rule']} ({where}). File: {rel}\n")
-    else:
-        stdout.write(f"Recorded {fm['id']}: {fm['rule']} ({where}). File: {rel}\n")
+    stdout.write(f"{'Updated' if updated else 'Recorded'} {fm['id']}: {fm['rule']} ({where}). File: {rel}\n")
+    if updated and choice["kind"] == "distinct":
+        stdout.write("It was the same rule in the same scope as that lesson, so --distinct was not applied.\n")
     for old_id, target in archived:
         stdout.write(f"Superseded {old_id}: moved to {target.relative_to(store.root)}\n")
     return 0
@@ -178,8 +182,14 @@ def _decide(store, fm, choice, stderr):
     dup = conflicts.duplicate_of(active, fm)
     if dup:  # the same rule in the same scope: nothing to decide, it is the lesson again
         return {"kind": "update", "target": dup}
-    found = [] if kind == "distinct" else conflicts.candidates(active, fm)
-    if not found:
+    found = conflicts.candidates(active, fm)
+    certain = [c["lesson"]["id"] for c in found if c["certain"]]
+    if kind == "distinct" and certain:  # a contradiction is never kept next to what it contradicts
+        stderr.write(f"nsit add: nothing was recorded. {', '.join(certain)} contradicts this lesson for certain "
+                     f"(same target, one forbids and the other requires it), so they cannot both stay. Run it "
+                     f"again with --supersedes {certain[0]} (the new one replaces it) or --update {certain[0]}.\n")
+        return None
+    if kind == "distinct" or not found:
         return {"kind": "add"}
     first = found[0]["lesson"]["id"]
     lines = "".join(f"  - {_candidate(c)}\n" for c in found)

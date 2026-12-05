@@ -108,7 +108,6 @@ def _replaces(ids):
     """The lessons this one replaced, which moved to the archive folder next to the lessons."""
     if not ids:
         return ""
-    ids = ids if isinstance(ids, list) else [ids]
     return "\n\nReplaces " + ", ".join(str(i) for i in ids) + " (kept in `archive/`, named by id)."
 
 

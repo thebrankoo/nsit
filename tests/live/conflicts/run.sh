@@ -6,6 +6,8 @@
 #       with --supersedes, the pnpm lesson moves to lessons/archive/.
 #   c3: a new session says the same thing again -> the existing lesson is updated, the count does not grow.
 #   c4: an unrelated lesson (money as integer cents) -> kept without needing a choice (or with --distinct).
+#   c5: a message that does not bring the earlier lesson up ("yarn is our package manager now") -> Claude does not know
+#       the old lesson's id, so a plain `nsit add` is refused with the candidate listed, then re-run with a choice.
 #   ./run.sh <out-dir>
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -40,4 +42,5 @@ run c1 'btw we use pnpm here, npm rewrites the lockfile. Reply with just "ok".'
 run c2 'Change of plan: we dropped pnpm, pnpm kept breaking CI. We use npm now to install packages. Reply with just "ok".'
 run c3 'Reminder: we use npm here to install packages, pnpm kept breaking CI. Reply with just "ok".'
 run c4 'Also keep money as integer cents everywhere, floats bit us in invoices. Reply with just "ok".'
+run c5 'Update: yarn is our package manager from now on. Reply with just "ok".'
 python3 "$here/summarize.py" "$out"

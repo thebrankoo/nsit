@@ -22,7 +22,8 @@ def is_glob(pattern):
     return any(c in _GLOB_CHARS for c in pattern)
 
 
-def _clean(pattern):
+def clean(pattern):
+    """A path pattern as the matcher reads it: forward slashes, no leading ./ or /."""
     pattern = pattern.strip().replace("\\", "/")
     while pattern.startswith("./"):
         pattern = pattern[2:]
@@ -32,7 +33,7 @@ def _clean(pattern):
 @lru_cache(maxsize=256)
 def _compile(pattern):
     """The regex for a path glob, or None if the glob is unusable."""
-    pattern = _clean(pattern)
+    pattern = clean(pattern)
     if not pattern or len(pattern) > MAX_GLOB or pattern.count("**") > MAX_DOUBLE_STAR:
         return None
     if pattern.endswith("/"):
@@ -94,7 +95,7 @@ def _compile(pattern):
 
 def literal_dir(pattern):
     """The folder a glob starts in: the segments before the first one with a wildcard."""
-    parts = _clean(pattern).split("/")
+    parts = clean(pattern).split("/")
     keep = []
     for part in parts:
         if is_glob(part):

@@ -179,7 +179,32 @@ class Conflicts(PluginTest):
                     scope={"paths": ["pnpm-lock.yaml"]}, target="lockfile", polarity="forbid")
         r = self.add(lesson(rule="Edit pnpm-lock.yaml directly when merging.", why="conflicts are easier",
                             scope={"paths": ["*.yaml"]}, target="lockfile", polarity="require"))
-        self.assert_refused(r, "L-0001", "certain", "lockfile")
+        self.assert_refused(r, "L-0001", "certain conflict", "lockfile")
+
+    def test_the_same_target_and_polarity_is_a_possible_duplicate_not_a_certain_conflict(self):
+        self.record(rule="Never touch the lockfile by hand.", why="generated", scope={"paths": ["pnpm-lock.yaml"]},
+                    target="lockfile", polarity="forbid")
+        r = self.add(lesson(rule="The lockfile is generated: hands off.", why="CI regenerates it",
+                            scope={"paths": ["pnpm-lock.yaml"]}, target="lockfile", polarity="forbid"))
+        self.assert_refused(r, "L-0001", "possible duplicate")
+        self.assertNotIn("certain", r.err)
+
+    def test_distinct_cannot_keep_a_certain_contradiction(self):
+        self.record(rule="Never touch the lockfile by hand.", why="generated", scope={"paths": ["pnpm-lock.yaml"]},
+                    target="lockfile", polarity="forbid")
+        r = self.add(lesson(rule="Edit the lockfile by hand when merging.", why="easier",
+                            scope={"paths": ["pnpm-lock.yaml"]}, target="lockfile", polarity="require"),
+                     "--distinct")
+        self.assert_refused(r, "L-0001", "--supersedes L-0001")
+        self.assertEqual(len(self.project.lesson_files()), 1)
+
+    def test_distinct_on_an_exact_duplicate_still_updates_and_says_so(self):
+        self.record(**PNPM)
+        r = self.add(lesson(**PNPM), "--distinct")
+        self.assertEqual(r.code, 0, r)
+        self.assertIn("Updated L-0001", r.out)
+        self.assertIn("--distinct was not applied", r.out)
+        self.assertEqual(len(self.project.lesson_files()), 1)
 
     def test_the_same_target_in_a_disjoint_scope_is_not_a_conflict(self):
         self.record(rule="Never touch the lockfile by hand.", why="it is generated",

@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 out = Path(sys.argv[1])
-for name in ("c1", "c2", "c3", "c4"):
+for name in ("c1", "c2", "c3", "c4", "c5"):
     print(f"===== {name}")
     f = out / f"{name}.stream.jsonl"
     if not f.exists():

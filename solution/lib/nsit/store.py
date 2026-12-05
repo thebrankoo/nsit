@@ -164,11 +164,10 @@ class Store:
                 out.append((f, fm))
         return out
 
-    def archive_lesson(self, path, fm, reason, **links):
+    def archive_lesson(self, path, fm, reason, status="superseded", **links):
         """Move a lesson that no longer applies into lessons/archive/, keeping it readable as history: its
-        status becomes `links["status"]` (default "superseded"), `archived` records when and why, and any other
-        `links` (e.g. superseded_by) are kept in its frontmatter. Returns the archived file's path."""
-        status = links.pop("status", "superseded")
+        status becomes `status`, `archived` records when and why, and `links` (e.g. superseded_by) are kept in
+        its frontmatter. Returns the archived file's path."""
         fm = {**fm, "status": status, **links, "archived": {"time": now(), "reason": reason}}
         target = self.archive_dir / path.name
         self.archive_dir.mkdir(parents=True, exist_ok=True)
