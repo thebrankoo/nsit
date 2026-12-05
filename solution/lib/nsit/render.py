@@ -58,7 +58,7 @@ def refusal(lessons, command=False):
 def blocked(lessons, command=False):
     """The reason an action is refused every time: the lessons it breaks."""
     what = "command" if command else "change"
-    head = (f"[nsit block] This {what} breaks a lesson that was broken before, so it is refused every time, not "
+    head = (f"[nsit block] This {what} breaks a block-mode lesson, so it is refused every time, not "
             f"once. Do not retry it: do it the way the lesson says, or tell the person what stops you. Only the "
             f"person can lift this (by ending or editing the lesson file).")
     return "\n".join([head, *(one_line(fm) for fm in lessons)])
