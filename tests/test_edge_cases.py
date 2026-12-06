@@ -1,0 +1,327 @@
+"""Issue #28: edge cases and special cases, the way a project really gets used: people editing the lesson files by
+hand (the README invites it: "committed, yours to review"), branches that each add lessons and are merged, two
+Claude sessions open in the same project, unusual folder names, broken scratch files, odd messages.
+
+Tests marked `expectedFailure` are findings of #28: they state what should happen and fail today. When one is
+fixed the test turns into an "unexpected success": remove its marker then."""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import harness
+from harness import PLUGIN, PluginTest, Project, Session, lesson
+
+GIT = ["git", "-c", "user.email=test@example.invalid", "-c", "user.name=test"]
+BILLING = lesson(rule="Billing keeps integer cents.", scope={"paths": ["src/billing/**"]})
+
+
+def lesson_lines(text):
+    return [line for line in (text or "").splitlines() if line.startswith("- [L-")]
+
+
+class Edge(PluginTest):
+    def git(self, *args, check=True):
+        r = subprocess.run(GIT + list(args), cwd=self.project.root, capture_output=True, text=True)
+        if check:
+            self.assertEqual(r.returncode, 0, r)
+        return r
+
+    def session(self, prompt="work on the project"):
+        s = Session(self.project)
+        s.start()
+        s.say(prompt)
+        return s
+
+    def record(self, data, *flags):
+        r = self.session().add(data, *flags)
+        self.assertEqual(r.code, 0, r)
+        return r
+
+    def edit_lesson(self, old, new, lesson_id="L-0001"):
+        """Change a lesson file by hand, the way a person in an editor would."""
+        f = next(f for f in self.project.lesson_files() if f.name.startswith(lesson_id))
+        text = f.read_text()
+        self.assertIn(old, text)
+        f.write_text(text.replace(old, new, 1))
+        return f
+
+    def line(self, f, key):
+        return next((line for line in f.read_text().splitlines() if line.startswith(key + ":")), None)
+
+
+class HandEdits(Edge):
+    """The frontmatter is one `key: <JSON>` per line, "valid YAML" (README). A person editing it may write YAML
+    that is not JSON, or make a typo."""
+
+    @unittest.expectedFailure  # #28 finding: the scope line is skipped, and a lesson without a scope is always-on
+    def test_a_typo_in_one_line_does_not_turn_a_folder_lesson_into_an_always_on_one(self):
+        self.record(BILLING)
+        self.edit_lesson('"paths": ["src/billing/**"]', '"paths": ["src/billing/**", ]')  # a trailing comma
+        ctx = Session(self.project).start().context()
+        self.assertNotIn("Billing keeps integer cents.", ctx)
+
+    @unittest.expectedFailure  # #28 finding: the unreadable line is rewritten as `scope: null`, losing the edit
+    def test_a_line_that_cannot_be_read_is_left_as_the_person_wrote_it(self):
+        self.record(BILLING)
+        f = self.edit_lesson('"paths": ["src/billing/**"]', '"paths": ["src/billing/**", ]')
+        Session(self.project).start()
+        self.assertIn("src/billing/**", self.line(f, "scope"))
+
+    @unittest.expectedFailure  # #28 finding: `mode: gate` (unquoted) is dropped, then rewritten as `mode: null`
+    def test_an_unquoted_yaml_value_is_read_as_yaml_reads_it(self):
+        self.record(BILLING)
+        f = self.edit_lesson('mode: "remind"', "mode: gate")
+        s = self.session()
+        (self.project.root / "src" / "billing").mkdir(parents=True)
+        (self.project.root / "src" / "billing" / "a.js").write_text("a\n")
+        self.assertTrue(s.pre_edit("src/billing/a.js").out, "the first edit of a gate-mode folder is refused")
+        self.assertEqual(self.line(f, "mode"), 'mode: "gate"')
+
+    @unittest.expectedFailure  # #28 finding: `status: active` (unquoted) makes the lesson vanish from list and digest
+    def test_an_unquoted_status_keeps_the_lesson_active(self):
+        self.record(lesson(rule="Always-on rule X.", scope={"always": True}))
+        self.edit_lesson('status: "active"', "status: active")
+        self.assertIn("Always-on rule X.", Session(self.project).start().context())
+
+    @unittest.expectedFailure  # #28 finding: an unknown mode ("BLOCK") is treated as remind, silently
+    def test_a_mode_in_capitals_still_counts(self):
+        self.record(lesson(rule="Never change files in src/legacy/.", scope={"paths": ["src/legacy/**"]}))
+        self.edit_lesson('mode: "block"', 'mode: "BLOCK"')
+        s = self.session()
+        (self.project.root / "src" / "legacy").mkdir(parents=True)
+        (self.project.root / "src" / "legacy" / "a.js").write_text("a\n")
+        r = s.pre_edit("src/legacy/a.js")
+        self.assertTrue(r.out, "the first edit of a block-mode folder is refused")
+
+    def test_a_violation_count_that_is_not_a_number_starts_again_from_one(self):
+        self.record(lesson(rule="Do not run the seed script.", scope={"commands": [r"\bseed\.sh\b"]}))
+        self.edit_lesson("violations: 0", 'violations: "two"')
+        self.session().bash_ok("./seed.sh")
+        self.assertEqual(self.project.field("L-0001", "violations"), 1)
+
+    def test_junk_in_the_lessons_folder_breaks_nothing(self):
+        self.record(lesson(rule="Real rule here.", scope={"always": True}))
+        d = self.project.store / "lessons"
+        (d / "empty.md").write_text("")
+        (d / "binary.md").write_bytes(b"\xff\xfe\x00\x01garbage")
+        (d / "folder.md").mkdir()
+        (d / "L-0099-no-id.md").write_text('---\nrule: "x"\n---\n')
+        (d / "notes.txt").write_text("hello")
+        r = Session(self.project).start()
+        self.assertEqual(r.code, 0, r)
+        self.assertIn("Real rule here.", r.context())
+        self.assertEqual(self.session().add(lesson(rule="Second rule.", why="w2"), "--distinct").code, 0)
+        self.assertEqual(self.project.nsit("list").code, 0)
+
+    def test_ids_go_past_9999(self):
+        self.record(lesson(rule="First.", scope={"always": True}))
+        f = self.project.lesson_files()[0]
+        f.rename(f.with_name("L-9999-first.md"))
+        g = f.with_name("L-9999-first.md")
+        g.write_text(g.read_text().replace('"L-0001"', '"L-9999"'))
+        r = self.session().add(lesson(rule="Second rule here.", why="w2"), "--distinct")
+        self.assertIn("L-10000", r.out)
+        self.assertEqual(len(lesson_lines(Session(self.project).start().context())), 2)
+
+    @unittest.expectedFailure  # #28 finding: one lesson that can't be rewritten empties the whole session start
+    def test_a_lesson_that_cannot_be_rewritten_does_not_hide_the_others(self):
+        self.record(lesson(rule="Always rule one.", scope={"always": True}))
+        self.edit_lesson("## Why", "## Why (edited by hand)")  # the body drifted: session start rewrites it
+        d = self.project.store / "lessons"
+        os.chmod(d, 0o555)
+        self.addCleanup(os.chmod, d, 0o755)
+        ctx = Session(self.project).start().context()
+        self.assertIsNotNone(ctx)
+        self.assertIn("Always rule one.", ctx)
+
+
+class MergedBranches(Edge):
+    """Two branches each record a lesson, then are merged: a team using the plugin, or one person with branches."""
+
+    def setUp(self):
+        super().setUp()
+        self.trunk = self.git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        self.record(lesson(rule="First lesson on the trunk.", scope={"always": True}))
+        self.commit("L-0001")
+        self.git("checkout", "-q", "-b", "other")
+        self.record(lesson(rule="Billing on the other branch rounds half up.", why="Tax office rule.",
+                           scope={"paths": ["src/billing/**"]}), "--distinct")
+        self.commit("other adds L-0002")
+        self.git("checkout", "-q", self.trunk)
+        self.record(lesson(rule="Billing on the trunk keeps integer cents.", why="Floats broke totals.",
+                           scope={"paths": ["src/billing/**"]}), "--distinct")
+        self.commit("trunk adds L-0002")
+        self.merged = self.git("merge", "--no-edit", "other", check=False)
+        if self.merged.returncode:  # resolve as a person would: keep both sides of every conflicted file
+            for rel in self.git("diff", "--name-only", "--diff-filter=U").stdout.split():
+                path = self.project.root / rel
+                path.write_text("".join(l for l in path.read_text().splitlines(True)
+                                        if not l.startswith(("<<<<<<<", "=======", ">>>>>>>"))))
+            self.commit("merge other")
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-qm", message)
+
+    @unittest.expectedFailure  # #28 finding: log.jsonl is append-only on both sides, so git conflicts on it
+    def test_the_merge_needs_no_hand_resolution(self):
+        self.assertEqual(self.merged.returncode, 0, self.merged.stdout + self.merged.stderr)
+
+    @unittest.expectedFailure  # #28 finding: both files are L-0002; the "shown" record keeps one id, hiding the other
+    def test_both_lessons_apply_after_the_merge(self):
+        s = self.session()
+        ctx = s.read("src/billing/fees.js").context()
+        self.assertIn("integer cents", ctx)
+        self.assertIn("rounds half up", ctx)
+
+    def test_new_ids_continue_after_the_highest(self):
+        r = self.session().add(lesson(rule="Another rule about owls.", why="owls"), "--distinct")
+        self.assertIn("L-0003", r.out)
+
+
+class TwoSessionsInOneProject(Edge):
+    """Two terminals with Claude open in the same folder. Each session's lessons keep their own source."""
+
+    @unittest.expectedFailure  # #28 finding: .state/turn.json is shared: the lesson gets session B's id and words
+    def test_a_lesson_recorded_in_one_session_keeps_that_sessions_words_and_id(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        a.say("from now on money is always integer cents, floats bit us")
+        b.start()
+        b.say("what does fees.js do?")
+        r = a.add(lesson(rule="Money is integer cents.", source={"by": "user", "words": "money is always integer cents"}))
+        self.assertEqual(r.code, 0, r)
+        text = self.project.lesson_files()[0].read_text()
+        self.assertIn(a.id, text)
+        self.assertIn("money is always integer cents", text)
+        self.assertNotIn("what does fees.js do?", text)
+
+    def test_a_remark_flagged_in_one_session_is_not_lost_when_another_starts(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        a.say("until the redesign is merged leave src/legacy alone")
+        b.start()
+        b.say("hello")
+        (draft,) = self.project.draft_files()
+        self.assertIn("until the redesign is merged leave src/legacy alone", draft.read_text())
+
+
+class Paths(Edge):
+    """Folder and file names as real projects have them."""
+
+    def shown_for(self, glob, rel):
+        self.record(lesson(rule=f"A rule for {glob}.", scope={"paths": [glob]}))
+        s = self.session()
+        return bool(s.read(rel).out)
+
+    def test_spaces_accents_parentheses_and_braces(self):
+        for glob, rel in (("docs/My Notes/**", "docs/My Notes/a.md"), ("src/café/**", "src/café/menu.py"),
+                          ("app/(auth)/**", "app/(auth)/login.tsx"), ("src/{a,b}/**", "src/b/x.js")):
+            with self.subTest(glob=glob):
+                project = Project.make(self)
+                s = Session(project)
+                s.start()
+                s.say("x")
+                self.assertEqual(s.add(lesson(rule=f"A rule for {glob}.", scope={"paths": [glob]})).code, 0)
+                s2 = Session(project)
+                s2.start()
+                s2.say("y")
+                self.assertTrue(s2.read(rel).out)
+
+    @unittest.expectedFailure  # #28 finding: `[id]` is read as a character class (Next.js / SvelteKit route folders)
+    def test_a_folder_named_in_brackets_is_matched_literally(self):
+        self.assertTrue(self.shown_for("app/[id]/**", "app/[id]/page.tsx"))
+
+    def test_a_folder_named_in_brackets_does_not_match_a_one_letter_folder(self):
+        # today `app/[id]/**` matches app/i/ and app/d/: wrong, and pinned here so a fix does not make it worse
+        self.record(lesson(rule="A rule for the [id] route.", scope={"paths": ["app/[[]id[]]/**"]}))
+        s = self.session()
+        self.assertTrue(s.read("app/[id]/page.tsx").out)  # escaping the brackets the fnmatch way works today
+        self.assertFalse(Session(self.project).read("app/i/page.tsx").out)
+
+    def test_a_relative_path_from_a_subfolder(self):
+        self.record(BILLING)
+        s = self.session()
+        payload = {**s._base("PostToolUse"), "cwd": str(self.project.root / "src"), "tool_name": "Read",
+                   "tool_input": {"file_path": "billing/fees.js"}, "tool_response": {}, "tool_use_id": "t1"}
+        self.assertIn("integer cents", self.project.hook(payload).context())
+
+    def test_a_symlinked_project_folder(self):
+        self.record(BILLING)
+        link = Path(tempfile.mkdtemp(prefix="nsit-link-")) / "project-link"
+        self.addCleanup(shutil.rmtree, link.parent, True)
+        link.symlink_to(self.project.root)
+        s = self.session()
+        r = s.post_tool("Read", {"file_path": str(link / "src" / "billing" / "fees.js")})
+        self.assertIn("integer cents", r.context())
+
+    def test_project_and_plugin_folders_with_spaces_and_accents(self):
+        tmp = Path(tempfile.mkdtemp(prefix="nsit edge ")).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        plugin = tmp / "my plugins" / "nsit solution"
+        shutil.copytree(PLUGIN, plugin, ignore=shutil.ignore_patterns("__pycache__"))
+        root = tmp / "my project ü"
+        root.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        project = Project(root)
+        payload = {"session_id": "s1", "transcript_path": "/x", "cwd": str(root), "hook_event_name": "SessionStart",
+                   "source": "startup"}
+        # the command hooks.json gives Claude Code, with the plugin root it substitutes
+        hook = subprocess.run(["/bin/sh", "-c", f'sh "{plugin}/hooks/nsit-hook"'], input=json.dumps(payload),
+                              capture_output=True, text=True,
+                              env=project.env(CLAUDE_PROJECT_DIR=str(root), CLAUDE_PLUGIN_ROOT=str(plugin)))
+        self.assertIn("nsit add", hook.stdout)
+        add = subprocess.run([str(plugin / "bin" / "nsit"), "add"], input=json.dumps(lesson()), capture_output=True,
+                             text=True, cwd=root, env=project.env())
+        self.assertEqual(add.returncode, 0, add.stderr)
+        self.assertEqual(len(list((root / ".claude" / "nsit" / "lessons").glob("L-0001-*.md"))), 1)
+
+
+class BrokenScratch(Edge):
+    """Every scratch file garbled (a crash mid-write, a bad merge of a gitignored file someone committed)."""
+
+    def test_every_hook_and_command_keeps_working(self):
+        s = self.session("from now on x")
+        s.add(BILLING)
+        for name in ("turn.json", "shown.json"):
+            (self.project.store / ".state" / name).write_text("{not json")
+        (self.project.store / "failures.json").write_text("[1, 2, {")
+        (self.project.store / "remarks.json").write_text('{"a": 1}')
+        calls = {"message": lambda: s.say("from now on y"), "read": lambda: s.read("src/billing/a.js"),
+                 "stop": lambda: s.stop(), "failure": lambda: s.bash_failed("make x", "Exit code 1\nboom"),
+                 "success": lambda: s.bash_ok("make y"), "skip": lambda: self.project.nsit("skip", "--reason", "r"),
+                 "add": lambda: s.add(lesson(rule="Other rule zz.", why="w"), "--distinct"),
+                 "list": lambda: self.project.nsit("list"), "start": lambda: Session(self.project).start()}
+        for name, call in calls.items():
+            with self.subTest(call=name):
+                r = call()
+                self.assertEqual(r.code, 0, r)
+                self.assertEqual(r.err, "")
+
+
+class OddMessages(Edge):
+    def test_empty_blank_nul_emoji_and_line_separators(self):
+        s = self.session()
+        for text in ("", "   \n\t", "\x00\x00", "🙂" * 5000, "a b from now on c d", "﻿bom first"):
+            with self.subTest(text=text[:8]):
+                r = s.say(text)
+                self.assertEqual(r.code, 0, r)
+                self.assertEqual(r.err, "")
+                if r.out:
+                    r.json()
+
+
+class Listing(Edge):
+    @unittest.expectedFailure  # #28 finding: spec story 75 says `nsit list` shows ended lessons too; it shows none
+    def test_nsit_list_shows_ended_lessons_as_well(self):
+        self.record(lesson(rule="A rule that ended.", scope={"always": True}))
+        self.project.nsit("end", "L-0001", "--because", "the migration is done")
+        self.assertIn("A rule that ended.", self.project.nsit("list").out)
+
+
+if __name__ == "__main__":
+    unittest.main()
