@@ -2,9 +2,9 @@
 so Claude can fix the call in the same turn."""
 import json
 
-from . import conflicts, drafts, ending, failures, instructions
+from . import conflicts, drafts, ending, failures, instructions, judge
 from . import lesson as lessonfmt
-from . import redact
+from . import redact, remarks
 from .store import Store, now, root_for_cli
 
 USAGE = """usage: nsit <command>
@@ -276,6 +276,8 @@ def skip(store, args, stderr):
         store.append_log({"action": "skip", "session": turn.get("session_id"), "reason": " ".join(reason.split())})
     except redact.SecretRefused:
         store.append_log({"action": "skip", "session": turn.get("session_id"), "reason": "(withheld)"})
+    # the person's words stay on this machine, so saying it again is noticed (ADR 0010)
+    remarks.keep(store, turn, judge.verdict(store, turn), returning=judge.returning(store, turn))
     _settle_turn(store, "skip")
     return 0
 
@@ -305,10 +307,14 @@ def _settle_turn(store, how, lesson_id=None):
     """The flagged turn was dealt with. If its remark had already been saved as a draft (PreCompact does that
     mid-turn), the draft goes: it is recorded, or it was not a lesson."""
     own = drafts.of_turn(store)  # before mark_recorded: of_turn only answers for an unrecorded turn
+    turn = store.read_turn()
     store.mark_recorded(how)
     if own and drafts.remove(store, own["id"]):
         store.append_log({"action": "complete-draft" if lesson_id else "discard-draft", "id": own["id"],
                           **({"lesson": lesson_id} if lesson_id else {})})
+    if lesson_id and turn:  # a skipped remark that became a lesson goes: one remark, one place (ADR 0010)
+        for gone in remarks.drop_for_turn(store, turn, judge.returning(store, turn)):
+            store.append_log({"action": "remark-to-lesson", "remark": gone, "lesson": lesson_id})
 
 
 def discard(store, args, stdout, stderr):

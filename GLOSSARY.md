@@ -45,7 +45,15 @@ The one time per turn the plugin stops Claude from finishing because a message g
 _Avoid_: retry, loop
 
 **Skip**:
-Claude's silent statement that a flagged message was not a lesson (`nsit skip`). It ends the send-back and saves no draft.
+Claude's silent statement that a flagged message was not a lesson (`nsit skip`). It ends the send-back and saves no draft; the message is kept as a skipped remark.
+
+**Skipped remark**:
+A typed message Claude skipped, kept on this machine only (never committed), so that saying it again can be noticed. The last 20 are kept.
+_Avoid_: draft (that was never completed, not declined), one-off
+
+**Returning remark**:
+A typed message that says again what a skipped remark said, in any words. The second telling is enough: Claude is told it was skipped before and asked to record it as a lesson, and may still skip it once it knows.
+_Avoid_: repeated correction (that repeats an active lesson)
 
 **Source**:
 Who said a lesson, when, in which session, and their words.

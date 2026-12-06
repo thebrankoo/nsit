@@ -7,10 +7,12 @@ Stop then goes on the high-precision phrase patterns alone.
 
 What is sent, where and why is in the README. In short: the message, after secret redaction and clipped, goes to
 Anthropic through the person's own Claude Code (`claude -p --model haiku`, no tools, no settings, no plugins),
-to be answered with one word.
+to be answered with one word. With it go the skipped remarks (remarks.py, ADR 0010): the person's words from the
+last turns Claude skipped, redacted when kept, numbered, so the judge can answer RETURNING <n> when the message
+says one of them again.
 
 The judge command can be replaced with the environment variable NSIT_JUDGE: a shell command that gets the judge
-prompt on stdin and prints LESSON or NONE. "off" makes no model call at all. NSIT_JUDGE_TIMEOUT (seconds) is how
+prompt on stdin and prints LESSON, NONE or RETURNING <n>. "off" makes no model call at all. NSIT_JUDGE_TIMEOUT (seconds) is how
 long a judge may run.
 """
 import json
@@ -24,21 +26,34 @@ from pathlib import Path
 
 from . import redact
 
-LESSON, NONE = "LESSON", "NONE"
+LESSON, NONE, RETURNING = "LESSON", "NONE", "RETURNING"
 OFF = ("off", "0", "false", "no")
 MESSAGE_MAX = 4000  # characters of the message the judge reads
 TIMEOUT = 60.0  # seconds a judge may run before it is killed
 DEFAULT_COMMAND = ["claude", "-p", "--model", "haiku", "--setting-sources", "", "--tools", "", "--no-session-persistence",
                    "--output-format", "text"]
 
-PROMPT = """You check one message a developer sent to an AI coding agent. Answer LESSON if the message contains anything worth remembering in a FUTURE session of work on this project: a decision, a team or project convention, a correction that shows how things should be done here, the reason behind a practice, a rule that holds until some event, a fact about how the project or its tools really work, or a lasting personal preference about how the agent should work. A message often mixes a one-off task with a remark in passing: judge the remark apart from the task, and answer LESSON if the remark alone is worth remembering, whatever the task around it. Answer NONE if there is no such remark and the message is only a one-off request, question, approval or status remark, even if it uses words like always, never, don't or should in a one-off sense.
-Reply with exactly one word: LESSON or NONE.
+_ASK = """You check one message a developer sent to an AI coding agent. Answer LESSON if the message contains anything worth remembering in a FUTURE session of work on this project: a decision, a team or project convention, a correction that shows how things should be done here, the reason behind a practice, a rule that holds until some event, a fact about how the project or its tools really work, or a lasting personal preference about how the agent should work. A message often mixes a one-off task with a remark in passing: judge the remark apart from the task, and answer LESSON if the remark alone is worth remembering, whatever the task around it. Answer NONE if there is no such remark and the message is only a one-off request, question, approval or status remark, even if it uses words like always, never, don't or should in a one-off sense.
+"""
 
+_MESSAGE = """
 Message:
 <<<
 {message}
 >>>
 """
+
+PROMPT = _ASK + "Reply with exactly one word: LESSON or NONE.\n" + _MESSAGE
+
+# With the skipped remarks (ADR 0010): what the developer said in earlier turns the agent treated as one-offs.
+_EARLIER = """
+Earlier in this project the developer said each of the remarks below, and each time the agent treated it as a one-off for that task:
+{earlier}
+If the message says again what one of these earlier remarks said (the same rule, preference or instruction, in any words, even about a different task), answer RETURNING and that remark's number, for example RETURNING 2: something said twice is worth remembering. A message that only touches the same topic without saying the same thing again is not RETURNING.
+Reply with exactly LESSON, NONE or RETURNING <number>.
+"""
+
+REMARK_MAX = 300  # characters of each earlier remark the judge reads
 
 # What the detached process runs: the plugin's library on the path, then `run`, with the job on stdin.
 _BOOT = "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); from nsit.judge import run; run()"
@@ -57,10 +72,25 @@ def verdict_file(state_dir, prompt_id):
 # --- UserPromptSubmit: start the judge --------------------------------------------------------------
 
 
-def start(store, prompt_id, prompt):
+def build_prompt(message, earlier):
+    """The judge's prompt for one (already redacted) message, with the skipped remarks' words numbered from 1
+    when there are any (they were redacted when kept, and are checked again here)."""
+    if not earlier:
+        return PROMPT.format(message=message)
+    lines = []
+    for n, words in enumerate(earlier, 1):
+        words = " ".join(str(words).split())
+        if len(words) > REMARK_MAX:
+            words = words[:REMARK_MAX].rstrip() + "…"
+        lines.append(f"{n}. <<<{words}>>>")
+    return _ASK + _EARLIER.format(earlier="\n".join(lines)) + _MESSAGE.format(message=message)
+
+
+def start(store, prompt_id, prompt, earlier=()):
     """Start the judge on `prompt` (redacted first), detached: stdin, stdout and stderr are not the hook's, so
-    the hook does not wait for it (an inherited pipe would keep the hook open until the judge ended). Returns
-    whether a judge was started. Never raises."""
+    the hook does not wait for it (an inherited pipe would keep the hook open until the judge ended). `earlier`
+    is the skipped remarks, newest first, as (id, words): the judge's RETURNING <n> is turned back into an id.
+    Returns whether a judge was started. Never raises."""
     if is_off() or not prompt_id or not isinstance(prompt, str) or not prompt.strip():
         return False
     try:
@@ -68,9 +98,11 @@ def start(store, prompt_id, prompt):
         redact.guard(message, "prompt")  # a message that can't be made safe is not sent
         if len(message) > MESSAGE_MAX:
             message = message[:MESSAGE_MAX].rstrip() + "…"
+        earlier = [(rid, words) for rid, words in earlier if not _unsafe(words)]
+        text = build_prompt(message, [words for _, words in earlier])
         store.ensure()
         job = json.dumps({"out": str(verdict_file(store.state_dir, prompt_id)), "prompt_id": str(prompt_id),
-                          "prompt": PROMPT.format(message=message)})
+                          "prompt": text, "remarks": [rid for rid, _ in earlier]})
         child = subprocess.Popen([sys.executable, "-I", "-c", _BOOT, _LIB], stdin=subprocess.PIPE,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
                                  start_new_session=True, cwd=tempfile.gettempdir())
@@ -79,6 +111,14 @@ def start(store, prompt_id, prompt):
     except (OSError, redact.SecretRefused, ValueError):
         return False
     return True
+
+
+def _unsafe(words):
+    try:
+        redact.guard(str(words), "remark")
+        return False
+    except redact.SecretRefused:
+        return True
 
 
 def verdict_files(store):
@@ -99,15 +139,29 @@ def forget_other_turns(store, prompt_id):
 
 def run():
     """The detached judge: read the job on stdin, ask the judge, keep its verdict. A judge that fails, times out
-    or answers anything but LESSON or NONE leaves no verdict."""
+    or answers anything but LESSON, NONE or RETURNING leaves no verdict."""
     try:
         job = json.loads(sys.stdin.read())
-        answer = _ask(job["prompt"])
-        found = re.match(r"\W*(LESSON|NONE)\b", answer or "", re.I)
-        if found:
-            _write(job["out"], {"prompt_id": job["prompt_id"], "verdict": found.group(1).upper()})
+        record = parse(_ask(job["prompt"]), job.get("remarks") or [])
+        if record:
+            _write(job["out"], {"prompt_id": job["prompt_id"], **record})
     except Exception:  # never loud: the plugin works without a verdict
         pass
+
+
+def parse(answer, remark_ids):
+    """The verdict record for the judge's answer, or None. RETURNING <n> names the n-th remark it was shown; one
+    with no number or a number it wasn't shown still says the message is worth keeping, so it counts as LESSON."""
+    found = re.match(r"\W*(LESSON|NONE|RETURNING)\b(?:\W*(\d+))?", answer or "", re.I)
+    if not found:
+        return None
+    word = found.group(1).upper()
+    if word != RETURNING:
+        return {"verdict": word}
+    n = int(found.group(2)) if found.group(2) else 0
+    if 1 <= n <= len(remark_ids):
+        return {"verdict": RETURNING, "remark": remark_ids[n - 1]}
+    return {"verdict": LESSON}
 
 
 def _ask(prompt):
@@ -157,8 +211,7 @@ def _write(path, record):
 # --- Stop: read the verdict -------------------------------------------------------------------------
 
 
-def verdict(store, turn):
-    """LESSON or NONE for this turn's message, or None if there is no verdict (yet)."""
+def _record(store, turn):
     prompt_id = (turn or {}).get("prompt_id")
     if not prompt_id:
         return None
@@ -168,7 +221,24 @@ def verdict(store, turn):
         return None
     if not isinstance(record, dict) or record.get("prompt_id") != str(prompt_id):
         return None
-    return record.get("verdict") if record.get("verdict") in (LESSON, NONE) else None
+    return record if record.get("verdict") in (LESSON, NONE, RETURNING) else None
+
+
+def verdict(store, turn):
+    """LESSON or NONE for this turn's message, or None if there is no verdict (yet). A returning remark is
+    a LESSON here: whatever else it is, it is worth keeping (`returning` says which remark it repeats)."""
+    record = _record(store, turn)
+    if record is None:
+        return None
+    return LESSON if record["verdict"] == RETURNING else record["verdict"]
+
+
+def returning(store, turn):
+    """The id of the skipped remark this turn's message says again, or None."""
+    record = _record(store, turn)
+    if record and record["verdict"] == RETURNING and isinstance(record.get("remark"), str):
+        return record["remark"]
+    return None
 
 
 def is_likely_lesson(store, turn):

@@ -11,7 +11,7 @@ import shlex
 
 from . import drafts, ending, enforce, failures, judge, origin, patterns, stale
 from . import lesson as lessonfmt
-from . import redact, render, scope
+from . import redact, remarks, render, scope
 from .approve import is_exact_nsit
 from .store import Store, now, root_for_hook
 
@@ -170,7 +170,8 @@ def user_prompt_submit(payload, store):
         store.write_turn(turn)
     except redact.SecretRefused:  # keep who and when, never a prompt that can't be made safe
         store.write_turn({**turn, "prompt": ""})
-    judge.start(store, payload.get("prompt_id"), prompt)  # detached: nothing here waits for it
+    earlier = [(r["id"], r["words"]) for r in remarks.all_remarks(store)]  # so a returning remark is noticed
+    judge.start(store, payload.get("prompt_id"), prompt, earlier)  # detached: nothing here waits for it
     lessons = store.lessons()  # read once for both steps below
     out = _inject("UserPromptSubmit", "tasks", payload, store,
                   lambda fm: scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt), lessons)
@@ -210,11 +211,16 @@ def stop(payload, store):
     typed turn with another prompt_id and sends nothing."""
     _keep_scheduled_prompts(payload, store)
     turn = store.read_turn()
-    if not turn or turn.get("recorded") or not judge.is_likely_lesson(store, turn):
+    if not turn:
         return None
     prompt_id = payload.get("prompt_id")
     if prompt_id and turn.get("prompt_id") and prompt_id != turn["prompt_id"]:
         return None  # not the turn we flagged
+    again = judge.returning(store, turn)
+    if again and turn.get("recorded") in (None, "skip"):
+        return _returning(payload, store, turn, again)
+    if turn.get("recorded") or not judge.is_likely_lesson(store, turn):
+        return None
     if turn.get("drafted"):
         return None  # already kept as a draft (PreCompact did it mid-turn): don't send Claude back as well
     if payload.get("stop_hook_active") is True or turn.get("blocked"):
@@ -224,6 +230,23 @@ def stop(payload, store):
         return None
     store.update_turn(blocked=True)
     return {"decision": "block", "reason": render.SEND_BACK}
+
+
+def _returning(payload, store, turn, remark_id):
+    """The judge says this message says again a remark Claude skipped before (ADR 0010). Unless a lesson was
+    recorded, send Claude back once, even after a skip this turn, quoting the earlier words. A skip after that
+    is final; the remark keeps one more telling either way."""
+    skipped = turn.get("recorded") == "skip"
+    remark = remarks.keep(store, turn, judge.verdict(store, turn), returning=remark_id) if skipped else None
+    remark = remark or remarks.find(store, remark_id)
+    if turn.get("drafted") or payload.get("stop_hook_active") is True or turn.get("blocked") or remark is None:
+        if not skipped:
+            drafts.flush(store)
+        return None
+    store.update_turn(blocked=True)
+    store.append_log({"action": "returning", "remark": remark["id"], "tellings": remarks.tellings(remark)
+                      + (0 if skipped else 1)})
+    return {"decision": "block", "reason": render.returning(remark, already_skipped=skipped)}
 
 
 def _keep_scheduled_prompts(payload, store):
