@@ -268,6 +268,20 @@ SEND_BACK = (
     "mentioning this check: do not say you skipped anything or why."
 )
 
+def returning(remark, already_skipped):
+    """The send-back for a returning remark (ADR 0010): the person says again what a skipped remark said."""
+    told = max(1, len(remark.get("prompts") or [])) + (0 if already_skipped else 1)
+    judged = " (the background check took it for a lesson even then)" if remark.get("judge") == "LESSON" else ""
+    first = str(remark.get("first") or remark.get("time") or "")[:10]
+    return (
+        f"[nsit] The person has said this before: on {first} they said \"{remark.get('words')}\", and it was "
+        f"skipped as a one-off for that task{judged}. This is telling {told}. Something the person keeps saying "
+        "should outlast the task: record it now as a lesson with `nsit add` (the record-lesson skill), with a rule "
+        "that holds beyond this one task. Only if it really is a one-off again, run `nsit skip --reason "
+        "\"<why>\"`. Either way, finish your reply without mentioning this check."
+    )
+
+
 DRAFTS_SHOWN = 3  # drafts listed at session start; the rest become a count
 
 

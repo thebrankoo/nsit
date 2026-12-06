@@ -5,6 +5,7 @@
     log.jsonl                append-only change history (committed)
     drafts/D-<n>.md          remarks flagged as lessons but never recorded (gitignored, see drafts.py)
     failures.json            the latest failed commands, kept across sessions (gitignored, see failures.py)
+    remarks.json             the person's words from the last turns Claude skipped (gitignored, see remarks.py)
     .state/                  session scratch, gitignored, cleared at session start: the current turn
                              (turn.json), which lessons each agent was shown (shown.json, shown.lock), the
                              hashes of each session's scheduled prompts (crons-*.json, kept across compaction)
@@ -25,7 +26,7 @@ from . import redact
 
 STORE_DIR = Path(".claude") / "nsit"
 CRONS_PREFIX = "crons-"
-GITIGNORE = [".state/", "drafts/", "failures.json", "failures.lock"]
+GITIGNORE = [".state/", "drafts/", "failures.json", "failures.lock", "remarks.json", "remarks.lock"]
 
 
 def now():

@@ -117,7 +117,8 @@ class StopWithAVerdict(Judged):
         self.assertEqual(self.s.stop().out, "")
 
     def test_a_lesson_verdict_for_another_prompt_is_not_this_turns(self):
-        self.judge("grep -q MARK-A && echo LESSON || echo NONE")
+        # only the message section: the prompt also lists skipped remarks (ADR 0010), MARK-A's among them
+        self.judge("sed -n '/^Message:/,$p' | grep -q MARK-A && echo LESSON || echo NONE")
         self.say_and_wait("MARK-A " + QUIET)
         self.project.nsit("skip", "--reason", "one-off request")
         self.s.stop()
