@@ -48,6 +48,15 @@ If a line cannot be read (a trailing comma in a list, a missing quote, a `mode` 
 
 The plugin edits `CLAUDE.md` or `.claude/rules/` only to fix an existing line in place, through Claude's own Edit tool, so you approve each edit. It never adds a lesson to them. Secrets (keys, tokens, passwords) are redacted before anything is written, and nothing is copied from conversation transcripts.
 
+## Size limits
+
+Everything the plugin keeps, and everything it puts in front of Claude, has a size limit, so one pasted paragraph or one very broad lesson cannot fill the context.
+
+- **`nsit add` refuses, and writes nothing,** a lesson with a `rule` over 300 characters, a `why` over 600, an `until` (its text, branch or path) over 200, a `source.by` over 40, a `target` over 80, more than 20 `scope.paths`, 10 `scope.commands` or 20 `anchors`, or any one of those entries over 200 characters. The refusal names each field, its length and the limit, so Claude can say it shorter. Nothing is cut silently.
+- **Your words are clipped, not refused.** The part of your message kept as `source.words` is cut at 600 characters, as drafts and remarks are.
+- **What Claude is shown is one short line per lesson** (160 characters) and at most 5 lessons at a time. When an action breaks more than 5 lessons, or you say again what more than 5 lessons hold, the note lists 5 (the ones that just moved up a mode first) and says how many more. `nsit list` shows a rule cut at 80 characters and where it applies cut at 60; the lesson file keeps all of it.
+- **Lessons already on disk** with longer text are still read and applied, and shown cut the same way. The limits apply only when `nsit add` writes.
+
 ## Only what you type teaches
 
 Claude Code also starts turns on its own: a background agent reporting back, another session's message, a message after a usage limit, a scheduled task or `/loop` run. A message like that is never saved as a turn, never becomes a lesson or a draft, never gets a nudge or a send-back, never goes to the model check, and never counts as a repeated correction. It still gets the task-scoped lessons that match its text. The pending message you typed is left alone while it arrives.

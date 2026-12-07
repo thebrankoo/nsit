@@ -41,9 +41,9 @@ If the shell says `nsit` is not found, don't work around it: tell the person the
 
 Fields:
 
-- `rule` (required): one sentence, an instruction you could follow without context.
-- `why` (required): one sentence on the reason, so edge cases can be judged.
-- `source` (required): `{"by": "user", "words": "<their exact words>"}`, quoting the part of their message that states the lesson. Use `"by": "failure"` for a lesson learned from a failed command. Session and time are filled in by the plugin.
+- `rule` (required): one sentence, an instruction you could follow without context. At most 300 characters.
+- `why` (required): one sentence on the reason, so edge cases can be judged. At most 600 characters.
+- `source` (required): `{"by": "user", "words": "<their exact words>"}`, quoting the part of their message that states the lesson. Use `"by": "failure"` for a lesson learned from a failed command. Session and time are filled in by the plugin. Your quote is kept to 600 characters.
 - `scope` (required): where it applies. Prefer the narrowest scope that is true:
   - `"paths"`: globs, e.g. `["src/billing/**"]`; a name with no slash (`package.json`, `migrations`) matches in any folder, and `/package.json` is only the root one;
   - `"commands"`: regexes matched against Bash commands, e.g. `["^npm "]`;
@@ -66,7 +66,7 @@ Fields:
 - If the person says something again that a lesson already holds, the plugin tells you which lesson. Follow it, and don't record it a second time (`nsit skip --reason "already a lesson"`).
 - When an action is refused as breaking a block lesson, don't retry it or look for a way around: do it the way the lesson says, or tell the person what stops you.
 
-If `nsit add` refuses, it says what is missing. Fix the JSON and run it again in the same turn. A refusal that says a field "still looks like a secret" means a path, command, task or anchor holds one: describe it instead ("the deploy key file"). Anything secret-looking in `rule`, `why` or `words` is replaced by `[REDACTED:<kind>]` before it is kept.
+Over-long text is refused, never cut: `until` 200 characters, `target` 80, `source.by` 40, at most 20 `scope.paths`, 10 `scope.commands` and 20 `anchors`, each entry 200. If `nsit add` refuses, it says what is missing or too long. Fix the JSON and run it again in the same turn. A refusal that says a field "still looks like a secret" means a path, command, task or anchor holds one: describe it instead ("the deploy key file"). Anything secret-looking in `rule`, `why` or `words` is replaced by `[REDACTED:<kind>]` before it is kept.
 
 ## When the plugin reports stale lessons or instructions
 

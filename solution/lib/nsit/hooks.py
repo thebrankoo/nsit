@@ -324,8 +324,8 @@ def _violations(payload, store):
     else:
         broken = enforce.violated_by_edit(store, live, tool, tool_input, payload.get("cwd"))
         how, what = "edit", f"{tool} {scope.edit_target(tool, tool_input, payload.get('cwd'), store.root)}"
-    notes = [render.violation(fm, escalated) for fm, escalated in _count(store, broken, how, what)]
-    return _context("PostToolUse", "\n".join(notes)) if notes else None
+    counted = _count(store, broken, how, what)
+    return _context("PostToolUse", render.violations(counted)) if counted else None
 
 
 def _command_of(payload):

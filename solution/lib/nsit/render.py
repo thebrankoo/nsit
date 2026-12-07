@@ -31,17 +31,22 @@ def body(fm):
     return "\n".join(parts)
 
 
-def one_line(fm):
-    """The lesson on one line. One that only Claude can end shows its condition, kept whole."""
+def one_line(fm, note=""):
+    """The lesson on one line. One that only Claude can end shows its condition, kept whole. `note` is a short
+    remark about this moment (how often it was broken), kept whole after the lesson."""
     line = f"- [{fm.get('id')}] {fm.get('rule')} Why: {fm.get('why')}"
     until = fm.get("until") or {}
     tail = f" Ends when: {_clip(until.get('text'), 60)}" if until.get("kind") == "text" and until.get("text") else ""
+    tail += f" {note}" if note else ""
     room = LINE_MAX - len(tail)
     return (line if len(line) <= room else line[: room - 1].rstrip() + "…") + tail
 
 
 def _clip(text, n):
     return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+clip = _clip  # for the other modules that print one short line per thing
 
 
 INJECT_MAX = 5  # lessons in one injection
@@ -78,26 +83,43 @@ def blocked(lessons, command=False):
     return "\n".join([head, *(one_line(fm) for fm in lessons)])
 
 
-def violation(fm, escalated):
-    """Right after an action that broke a lesson: say so, say how often, and what happens now."""
-    count = fm.get("violations")
-    text = f"[nsit] That action breaks lesson {fm.get('id')} (broken {count} time{'s' if count != 1 else ''}): " \
-           f"{fm.get('rule')} Why: {fm.get('why')} Undo or redo it the way the lesson says."
-    if escalated:
-        text += (f" The lesson is now in {fm.get('mode')} mode: " +
-                 ("an action like that is refused from now on." if fm.get("mode") == "block"
-                  else "the first action in its scope is refused until you have seen it."))
-    return text
+def _times(n):
+    return f"{n} time{'s' if n != 1 else ''}"
+
+
+def _more(shown, total):
+    return [f"- …and {total - shown} more."] if total > shown else []
+
+
+_NOW = {"block": "an action like that is refused from now on",
+        "gate": "the first action in its scope is refused until you have seen it"}
+
+
+def violations(counted):
+    """Right after an action that broke lessons: say so, one line each (the ones that moved up a mode first, at most
+    INJECT_MAX, then how many more), how often each was broken, and what a lesson that moved up now does.
+    `counted` is a list of (lesson now, whether it moved up a mode)."""
+    ordered = sorted(counted, key=lambda item: not item[1])  # stable: the lessons that moved up come first
+    shown = ordered[:INJECT_MAX]
+    lines = [one_line(fm, f"(broken {_times(fm.get('violations'))}"
+                          + (f"; now in {fm.get('mode')} mode)" if escalated else ")")) for fm, escalated in shown]
+    head = (f"[nsit] That action breaks {'lesson' if len(counted) == 1 else f'{len(counted)} lessons'}. "
+            "Undo or redo it the way each says:")
+    modes = list(dict.fromkeys(fm.get("mode") for fm, escalated in counted if escalated and fm.get("mode") in _NOW))
+    if modes:
+        head += " A lesson marked as moved up: " + "; ".join(f"in {m} mode, {_NOW[m]}" for m in modes) + "."
+    return "\n".join([head, *lines, *_more(len(shown), len(counted))])
 
 
 def repeated(lessons):
-    """The person said again what lessons already hold: follow them, don't record them a second time."""
-    lines = [f"- [{fm.get('id')}] {fm.get('rule')} (said {fm.get('violations')} time"
-             f"{'s' if fm.get('violations') != 1 else ''} after it was kept"
-             + (f"; now in {fm.get('mode')} mode" if escalated else "") + ")" for fm, escalated in lessons]
+    """The person said again what lessons already hold: follow them, don't record them a second time. One line
+    each, at most INJECT_MAX, then how many more."""
+    shown = lessons[:INJECT_MAX]
+    lines = [one_line(fm, f"(said {_times(fm.get('violations'))} after it was kept"
+                          + (f"; now in {fm.get('mode')} mode)" if escalated else ")")) for fm, escalated in shown]
     return "\n".join(["[nsit] The person is saying again what a lesson already holds. They should not have to. "
                        "Follow it now; if the message says nothing new, do not record it a second time "
-                       "(`nsit skip --reason \"already a lesson\"`):", *lines])
+                       "(`nsit skip --reason \"already a lesson\"`):", *lines, *_more(len(shown), len(lessons))])
 
 
 def always_on_warning(count):

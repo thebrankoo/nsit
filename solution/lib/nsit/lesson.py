@@ -16,6 +16,10 @@ INPUT_FREE_TEXT = FREE_TEXT | {"source", "until"}  # `source` and `until` may al
 
 INPUT_KEYS = {"rule", "why", "source", "scope", "until", "anchors", "target", "polarity"}
 SCOPE_LISTS = ("paths", "commands", "tasks")
+WORDS_MAX = 600  # characters of the person's words kept in a lesson (as in drafts and remarks)
+RULE_MAX, WHY_MAX, UNTIL_TEXT_MAX, TARGET_MAX, BY_MAX = 300, 600, 200, 80, 40  # `nsit add` refuses text over these (until: any kind)
+LIST_MAX = {"scope.paths": 20, "scope.commands": 10, "anchors": 20}  # entries a list may hold
+ENTRY_MAX = 200  # characters in one path, command pattern or anchor
 TASK_KEYWORDS = (2, 5)  # a task scope is 2 to 5 lowercase single words
 MODE_ORDER = {"block": 0, "gate": 1, "remind": 2}  # most enforced first
 UNTIL_FIELD = {"branch_merged": "branch", "date": "date", "path_exists": "path", "path_missing": "path", "text": "text"}
@@ -204,14 +208,30 @@ def from_input(data, turn, lesson_id, time, failure=None):
     if not why:
         problems.append('missing why: say why the rule exists, e.g. "why": "Float rounding broke invoice totals."')
 
+    _too_long("rule", rule, RULE_MAX, 'Say it in one sentence, e.g. "Keep money as integer cents."', problems)
+    _too_long("why", why, WHY_MAX, "Give the one reason it exists, e.g. \"Float rounding broke invoice totals.\"", problems)
+
     source = _source(data.get("source"), problems)
+    if source:
+        _too_long("source.by", source["by"], BY_MAX, 'Use "user", or "failure" for a failed command.', problems)
     scope = _scope(data.get("scope"), problems)
     until = _until(data.get("until"), problems)
+    if until:
+        name = UNTIL_FIELD[until["kind"]]
+        _too_long(f"until.{name}", until[name], UNTIL_TEXT_MAX,
+                  'Name the one thing that ends it, e.g. "until the redesign is merged".' if name == "text"
+                  else "Shorten it.", problems)
     anchors = data.get("anchors") or []
     if not (isinstance(anchors, list) and all(isinstance(a, str) for a in anchors)):
         problems.append('anchors must be a list of paths, e.g. "anchors": ["src/billing/fees.js"]')
+    else:
+        _list_too_long("anchors", anchors, problems)
+    if scope:
+        _list_too_long("scope.paths", scope["paths"], problems)
+        _list_too_long("scope.commands", scope["commands"], problems)
     evidence = _evidence(failure, source, scope, problems)
     target, polarity = _target_polarity(data.get("target"), data.get("polarity"), problems)
+    _too_long("target", target, TARGET_MAX, 'Use a short phrase, e.g. "package manager".', problems)
     if problems:
         raise Invalid(problems)
 
@@ -234,6 +254,23 @@ def from_input(data, turn, lesson_id, time, failure=None):
     if states_never(rule, source["words"]):
         fm["mode"] = hardest_mode(fm)
     return fm
+
+
+def _too_long(field, text, limit, advice, problems):
+    """Refuse text over `limit` characters rather than cut it: a cut rule could lose its meaning, and Claude
+    can say it shorter."""
+    if text and len(text) > limit:
+        problems.append(f"{field} is {len(text)} characters; the limit is {limit}. {advice}")
+
+
+def _list_too_long(name, items, problems):
+    """Refuse a list with more entries than a lesson needs, or an entry too long to be a path or a pattern."""
+    if len(items) > LIST_MAX[name]:
+        problems.append(f"{name} has {len(items)} entries; the limit is {LIST_MAX[name]}. "
+                        "A lesson that needs more is too broad: split it, or use a wider glob or pattern.")
+    longest = max((len(i) for i in items), default=0)
+    if longest > ENTRY_MAX:
+        problems.append(f"an entry of {name} is {longest} characters; the limit is {ENTRY_MAX}. Shorten it.")
 
 
 POLARITIES = ("forbid", "require")
@@ -381,7 +418,8 @@ def _fill_source(source, turn, time):
         prompt = turn.get("prompt") or ""
         if source["by"] == "user" and prompt:
             said = source["words"].strip()
-            out["words"] = said if said and said in prompt else _clip(prompt, 600)
+            out["words"] = said if said and said in prompt else prompt
+    out["words"] = _clip(out["words"], WORDS_MAX)  # a pasted paragraph must not make a lesson file of 100 KB
     return out
 
 
