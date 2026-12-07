@@ -8,7 +8,9 @@ approved. Allowed shapes:
     <any text, which bash does not expand because the delimiter is quoted>
     EOF
 
-`nsit` may also be the full path of this plugin's own `bin/nsit`.
+The program word is `nsit` or the full path of this plugin's own `bin/nsit`, bare or in one matching pair of
+quotes, and nothing else: a stray quote there lets the shell read the rest of the line as more commands (#43).
+`tests/test_approve_shell.py` runs every shape this accepts in bash and zsh to check it is one `nsit` call.
 """
 import os
 import re
@@ -19,7 +21,7 @@ SUBCOMMANDS = {"add", "list", "help", "skip", "discard", "end", "fix-instruction
 _ARG = (r"(?:--?[A-Za-z][\w-]*(?:=[\w.:/@+-]+)?|[A-Za-z0-9][\w.:/@+-]*"
         r"|\"[^\"$`\\!\n]*\"|'[^'\n]*')")
 _HEAD = re.compile(
-    r"^(?P<prog>\S+|'[^']+'|\"[^\"$`\\]+\")"
+    r"^(?P<prog>[^\s'\"]+|'[^']+'|\"[^\"$`\\]+\")"
     r" +(?P<sub>[a-z-]+)"
     r"(?P<args>(?: +" + _ARG + r")*)"
     r"(?: *<< *'(?P<delim>[A-Za-z_][A-Za-z0-9_]*)')?"
@@ -47,5 +49,8 @@ def is_exact_nsit(command):
 
 
 def _is_nsit(prog):
-    prog = prog.strip("'\"")
-    return prog == "nsit" or (os.path.isabs(prog) and os.path.realpath(prog) == OWN_CLI)
+    """`nsit` or this plugin's own CLI path, bare or in one matching pair of quotes. Exact: no path resolving,
+    so no symlink or `..` stands in for it, and no quote character the shell would read differently."""
+    if len(prog) >= 2 and prog[0] == prog[-1] and prog[0] in "'\"":
+        prog = prog[1:-1]
+    return prog in ("nsit", OWN_CLI)

@@ -86,6 +86,31 @@ class AutoApprove(PluginTest):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.decision(cmd))
 
+    def test_a_program_word_with_mismatched_quotes_is_not_nsit(self):
+        # The shell reads `"nsit'` as the start of a quoted string, so what follows can end it and run more.
+        for prog in ("\"nsit'", "'nsit\"", "nsit\"", "nsit'", "\"nsit", "'nsit", f"\"{CLI}'", f"'{CLI}\"", f"{CLI}'"):
+            for cmd in (f"{prog} list",
+                        f"{prog} list '\";touch PWNED #'",
+                        f"{prog} add <<'EOF'\n\" ; touch PWNED #\nEOF"):
+                with self.subTest(cmd=cmd):
+                    self.assertIsNone(self.decision(cmd))
+
+    def test_odd_quoting_line_ends_and_spaces_are_left_to_the_person(self):
+        for cmd in ("$'nsit' list", "n\\sit list", "\\nsit list", "nsit list", "nsit list ;touch PWNED",
+                    "nsit list\r\ntouch PWNED", "nsit add <<'EOF'\r\n{}\r\nEOF\r\ntouch PWNED",
+                    "nsit add <<'EOF'\n{}\nEOF\r\ntouch PWNED", "nsit add <<-'EOF'\n{}\n\tEOF\ntouch PWNED",
+                    "nsit list\x00;touch PWNED"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.decision(cmd))
+
+    def test_only_the_cli_path_itself_counts_not_a_way_round_to_it(self):
+        link = Path(tempfile.mkdtemp()) / "nsit"
+        self.addCleanup(shutil.rmtree, link.parent)
+        link.symlink_to(CLI)
+        for prog in (str(link), f"{CLI.parent}/../bin/nsit", f"{CLI.parent}//nsit"):
+            with self.subTest(prog=prog):
+                self.assertIsNone(self.decision(f"{prog} list"))
+
     def test_other_tools_are_left_alone(self):
         r = self.project.hook({"session_id": self.s.id, "cwd": str(self.project.root),
                                "hook_event_name": "PreToolUse", "tool_name": "Edit",
