@@ -116,7 +116,7 @@ def add(store, args, stdin, stdout, stderr):
                 kept = held[1]
                 stdout.write(f"{kept['id']} is already recorded ({kept['mode']} mode), so nothing was changed: only the "
                              f"person can change a gate or block lesson.\n")
-                _settle_sources(store, {**fm, "id": kept["id"]}, "update", failure, from_draft)
+                _settle_sources(store, {**fm, "id": kept["id"]}, "update", failure, from_draft, stdout)
                 return 0
             replaced = []
             if decision["kind"] == "update":
@@ -147,7 +147,7 @@ def add(store, args, stdin, stdout, stderr):
             continue
         if target:
             archived.append((old["id"], target))
-    _settle_sources(store, fm, "update" if updated else "add", failure, from_draft)
+    _settle_sources(store, fm, "update" if updated else "add", failure, from_draft, stdout)
     where = ("always-on: shown at the start of every session and to every subagent" if lessonfmt.is_always_on(fm)
              else "shown where its scope applies")
     rel = path.relative_to(store.root)
@@ -166,14 +166,17 @@ def add(store, args, stdin, stdout, stderr):
     return 0
 
 
-def _settle_sources(store, fm, how, failure, from_draft):
+def _settle_sources(store, fm, how, failure, from_draft, stdout):
     """What the recorded lesson `fm` came from is dealt with: the failed command it was learned from, the draft
     it completes, or else the remark flagged in this turn."""
     if failure:
         failures.mark_lesson(store, failure["id"], fm["id"])
     if from_draft:  # completes an earlier remark: says nothing about the one flagged in this turn
-        drafts.remove(store, from_draft)
-        store.append_log({"action": "complete-draft", "draft": from_draft, "id": fm["id"]})
+        if drafts.remove(store, from_draft):
+            store.append_log({"action": "complete-draft", "draft": from_draft, "id": fm["id"]})
+        else:  # another session completed or discarded it a moment ago: the lesson is kept all the same
+            stdout.write(f"Draft {from_draft} was already gone (another session removed it), so nothing was "
+                         f"left to remove.\n")
     elif not (failure and lessonfmt.is_failure(fm)):  # a lesson learned from a command says nothing about the remark
         _settle_turn(store, how, fm["id"])
 

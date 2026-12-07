@@ -548,7 +548,7 @@ class Plumbing(Scenario):
         state = self.project.store / ".state"
         self.assertTrue((state / s.id).is_dir())
         s.end()
-        shared = ("skipped.jsonl", "skipped.lock", "lessons.lock")  # every session's
+        shared = ("skipped.jsonl", "skipped.lock", "lessons.lock", "drafts.lock")  # every session's
         self.assertEqual(sorted(f.name for f in state.iterdir() if f.name not in shared), [])
 
     def test_the_plugin_needs_only_the_python_standard_library(self):

@@ -16,7 +16,7 @@ import re
 from . import judge
 from . import lesson as lessonfmt
 from . import redact
-from .store import _write_atomic, now
+from .store import _locked, _write_atomic, now
 
 DIR = "drafts"
 ID = re.compile(r"D-\d{4,}$")
@@ -57,11 +57,11 @@ def flush(store):
         return None
     if len(words) > WORDS_MAX:
         words = words[: WORDS_MAX - 1].rstrip() + "…"
-    fm = {"id": _next_id(store), "status": "draft", "words": words, "by": "user",
+    fm = {"status": "draft", "words": words, "by": "user",
           "session": turn.get("session_id"), "time": turn.get("time") or now(),
           "matched": (turn.get("flagged") or []) + (["judge"] if judge.verdict(store, turn) == judge.LESSON else [])}
     try:
-        _write(store, fm)
+        fm = _save(store, fm)
     except redact.SecretRefused:
         store.update_turn(drafted=True)
         return None
@@ -85,11 +85,14 @@ def of_turn(store):
 
 
 def remove(store, draft_id):
-    """Delete a draft. False if there is no such draft."""
+    """Delete a draft. False if there is no such draft, or another session removed it a moment ago."""
     path = find(store, draft_id)
     if path is None:
         return False
-    path.unlink()
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return False
     return True
 
 
@@ -99,6 +102,16 @@ def _next_id(store):
         m = re.match(r"D-(\d+)", str(fm.get("id")))
         top = max(top, int(m.group(1))) if m else top
     return f"D-{top + 1:04d}"
+
+
+def _save(store, fm):
+    """Pick the next id and write the draft as one step: under the drafts lock, so two sessions saving at the
+    same moment get different ids and keep both remarks. Returns the draft, its id first."""
+    store.ensure()
+    with _locked(store.state_dir / "drafts.lock"):
+        draft = {"id": _next_id(store), **fm}
+        _write(store, draft)
+    return draft
 
 
 def _write(store, fm):

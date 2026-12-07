@@ -185,10 +185,10 @@ Not failing tests, but worth knowing:
 
 ## Gaps: several sessions changing lessons at once
 
-`test_sessions_race.py`, from `docs/research/race-condition-tests.md` (R1 to R7 there). Each race is forced by wrapping one plugin function in a subprocess, so none depends on timing. Five are still marked `expectedFailure`; item 1 and the first half of item 3 are fixed (#55):
+`test_sessions_race.py`, from `docs/research/race-condition-tests.md` (R1 to R7 there). Each race is forced by wrapping one plugin function in a subprocess, so none depends on timing. Three are still marked `expectedFailure`; items 1 and 2 and the first half of item 3 are fixed (#55, #56), and item 6 by #59:
 
 1. ~~**An ended lesson comes back**~~ **Fixed (#55)** (`EndedStaysEnded`, R1). Ending, superseding, scrubbing and re-rendering a lesson now wait on the lessons lock and re-read the lesson by its id inside it, so an ended lesson stays ended and a change another session made meanwhile is kept (`SupersedeWhileAnotherSessionUpdates`).
-2. **A draft is lost** (`DraftsFromTwoSessions`, R2). Two sessions saving a remark at once both take `D-0001`. *Fix:* pick the id and write the file under a drafts lock, or create it with `O_EXCL`.
+2. ~~**A draft is lost**~~ **Fixed (#56)** (`DraftsFromTwoSessions`, R2). The id is picked and the file written under a drafts lock, so two sessions saving at once keep both remarks. A draft another session just removed is reported by `nsit discard` and `from_draft` instead of crashing (`DraftAnotherSessionRemoved`).
 3. **Starts together do things twice** (`SessionsStartingTogether`, R3, 2 tests). ~~Two starts both end a lesson whose day has come (two `end` log lines)~~ **Fixed (#55)**: the second start finds the lesson gone and logs nothing. Still open: both sweep an idle session (its remark drafted twice). *Fix:* the sweep claims a folder with an atomic rename before it flushes.
 4. **A changed lesson is not shown again** (`ChangesFromAnotherSession`, R4). The shown record keeps ids only. *Fix:* key it by id and a hash of rule, mode and scope.
 5. **An always-on lesson from another session never reaches this one** (`ChangesFromAnotherSession`, R5) until a restart, though its subagents get it. *Fix:* on each message, inject always-on lessons not yet shown.

@@ -209,7 +209,6 @@ class DraftsFromTwoSessions(RaceTest):
     next message at once, and each session saves its remark as a draft: both pick D-0001, one overwrites the
     other."""
 
-    @unittest.expectedFailure  # R2: the draft id is picked and written without a lock
     def test_two_sessions_saving_a_draft_at_once_both_keep_their_remark(self):
         a, b = Session(self.project), Session(self.project)
         a.start()
@@ -224,6 +223,52 @@ class DraftsFromTwoSessions(RaceTest):
         self.assertTrue(any(REMARK_B in d for d in drafts), drafts)
         ids = [e["id"] for e in self.logged("draft")]
         self.assertEqual(len(set(ids)), 2, ids)
+
+
+class DraftAnotherSessionRemoved(RaceTest):
+    """A draft is found, and another session removes it before this run does. The run says so: no traceback."""
+
+    UNLINK_OF_A_DRAFT = "a[0].name.startswith('D-')"
+
+    def make_draft(self):
+        a = Session(self.project)
+        a.start()
+        a.say(REMARK_A)
+        a.stop()
+        a.stop(active=True)
+        self.assertEqual([f.name for f in self.project.draft_files()], ["D-0001.md"])
+
+    def forced_unlink(self, args, data):
+        """`nsit <args>` with the draft's unlink wrapped: the person's own `nsit discard D-0001` runs first."""
+        argv, stdin, other_env = self.person_runs("discard", "D-0001")
+        cfg = {"lib": str(PLUGIN / "lib"), "at": "store.Path.unlink", "when": self.UNLINK_OF_A_DRAFT, "argv": argv,
+               "stdin": stdin, "env": other_env, "cwd": str(self.project.root), "wait": WAIT, "entry": "cli",
+               "args": args}
+        proc = subprocess.run([sys.executable, "-I", "-c", FORCED, json.dumps(cfg)], input=json.dumps(data),
+                              capture_output=True, text=True, cwd=self.project.root, env=self.project.env(),
+                              timeout=90)
+        self.assertIn("FORCED=", proc.stderr, proc)
+        codes = json.loads(proc.stderr.rsplit("FORCED=", 1)[1])
+        self.assertEqual(codes, [0], f"the draft was never unlinked, or the other run failed: {proc.stderr}")
+        return Result(proc)
+
+    def test_discarding_a_draft_another_session_just_removed_says_so(self):
+        self.make_draft()
+        r = self.forced_unlink(["discard", "D-0001"], "")
+        self.assertEqual(r.code, 2, r)
+        self.assertNotIn("Traceback", r.err)
+        self.assertIn("no draft 'D-0001'", r.err)
+        self.assertEqual(self.project.draft_files(), [])
+        self.assertEqual(len(self.logged("discard-draft")), 1)  # the other session's, not a second one
+
+    def test_completing_a_draft_another_session_just_removed_keeps_the_lesson_and_says_so(self):
+        self.make_draft()
+        r = self.forced_unlink(["add"], {**lesson(rule="Use pnpm, never npm."), "from_draft": "D-0001"})
+        self.assertEqual(r.code, 0, r)
+        self.assertNotIn("Traceback", r.err)
+        self.assertIn("D-0001 was already gone", r.out)
+        self.assertEqual(len(self.project.lesson_files()), 1)
+        self.assertEqual(self.logged("complete-draft"), [])  # nothing was completed by this run
 
 
 class SessionsStartingTogether(RaceTest):
