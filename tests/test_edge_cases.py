@@ -405,9 +405,13 @@ class MergedBranches(Edge):
         self.git("add", "-A")
         self.git("commit", "-qm", message)
 
-    @unittest.expectedFailure  # #28 finding: log.jsonl is append-only on both sides, so git conflicts on it
-    def test_the_merge_needs_no_hand_resolution(self):
+    def test_the_merge_needs_no_hand_resolution(self):  # #34: .gitattributes union-merges log.jsonl
         self.assertEqual(self.merged.returncode, 0, self.merged.stdout + self.merged.stderr)
+
+    def test_both_sides_log_lines_are_kept(self):
+        log = (self.project.store / "log.jsonl").read_text()
+        self.assertIn("integer cents", log)
+        self.assertIn("rounds half up", log)
 
     @unittest.expectedFailure  # #28 finding: both files are L-0002; the "shown" record keeps one id, hiding the other
     def test_both_lessons_apply_after_the_merge(self):

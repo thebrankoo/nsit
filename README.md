@@ -43,6 +43,7 @@ nsit never reads or writes through a symlink there. If `.claude`, `.claude/nsit`
 | `.claude/nsit/remarks.lock` | Empty lock file, so two hooks running at once don't both rewrite `remarks.json` and lose a remark | gitignored |
 | `.claude/nsit/.state/` | Session scratch (the current turn, what was already shown, judge verdicts, the skip record `skipped.jsonl`, and `crons-*.json`, SHA-256 hashes of each session's scheduled prompts); cleared at every session start, except that the hashes survive compaction | gitignored |
 | `.claude/nsit/.gitignore` | Created by the plugin to keep the gitignored items above out of git | committed |
+| `.claude/nsit/.gitattributes` | Created by the plugin with `log.jsonl merge=union`, so merging two branches that both recorded lessons keeps both sides' log lines instead of conflicting; other lines you add are kept | committed |
 
 ### Editing a lesson by hand
 

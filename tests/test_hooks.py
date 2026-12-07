@@ -25,6 +25,16 @@ class SessionState(PluginTest):
         self.assertFalse(self.project.git_ignored(".claude/nsit/lessons/L-0001-x.md"))
         self.assertFalse(self.project.git_ignored(".claude/nsit/log.jsonl"))
 
+    def test_an_older_store_gets_the_union_merge_at_session_start_keeping_other_lines(self):  # #34
+        Session(self.project).start()
+        ga = self.project.store / ".gitattributes"
+        self.assertEqual(ga.read_text(), "log.jsonl merge=union\n")
+        ga.write_text("*.md text eol=lf\n")  # a store from before #34, with a line of the person's own
+        Session(self.project).start()
+        self.assertEqual(ga.read_text(), "*.md text eol=lf\nlog.jsonl merge=union\n")
+        Session(self.project).start()  # nothing added twice
+        self.assertEqual(ga.read_text(), "*.md text eol=lf\nlog.jsonl merge=union\n")
+
     def test_session_start_puts_the_cli_on_the_bash_path(self):
         env_file = self.project.root.parent / "claude-env.sh"
         env = self.project.env(CLAUDE_PROJECT_DIR=str(self.project.root), CLAUDE_ENV_FILE=str(env_file))

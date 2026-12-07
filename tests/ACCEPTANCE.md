@@ -109,7 +109,7 @@ Each job has at least one scenario in `test_acceptance.py` that runs through sev
 | 56 | `nsit add` lists possible conflicts | `test_conflicts: Conflicts.a_contradiction_in_the_same_scope_is_refused_and_the_old_lesson_listed`, `.at_most_five_candidates_are_listed` |
 | 57 | Forced to choose supersede, update or distinct | `test_conflicts: Conflicts.distinct_keeps_both`, `.only_one_choice_may_be_given`, `.distinct_cannot_keep_a_certain_contradiction` |
 | 58 | The same search over `CLAUDE.md` lines | `test_fix_instructions: FixInstructions.a_line_a_lesson_contradicts_*`, `.two_duplicate_lines_*` |
-| 59 | Append-only change log | `test_acceptance: Plumbing.the_log_is_append_only`, `test_conflicts: Conflicts.the_log_says_what_was_superseded`. **Gap:** both branches append to the log, so merging them conflicts (`test_edge_cases: MergedBranches.the_merge_needs_no_hand_resolution`), and two lessons can end up with one id (`.both_lessons_apply_after_the_merge`) |
+| 59 | Append-only change log | `test_acceptance: Plumbing.the_log_is_append_only`, `test_conflicts: Conflicts.the_log_says_what_was_superseded`. Merging two branches that both appended keeps both sides' lines without a conflict (`test_edge_cases: MergedBranches.the_merge_needs_no_hand_resolution`, #34). **Gap:** two lessons can end up with one id (`.both_lessons_apply_after_the_merge`) |
 
 ### Never keeping a secret (60–65)
 
@@ -168,7 +168,7 @@ These are the tests marked `expectedFailure`, most serious first. Each has a pro
 
    *Fix:* at `SessionStart`, write `NSIT_SESSION=<session_id>` to `CLAUDE_ENV_FILE`, which the plugin already uses for `PATH`. Keep the turn per session (`turn-<session>.json`), and have `nsit add` read the turn of `$NSIT_SESSION`. Clear only the starting session's state.
 4. **Merged branches.** (`test_edge_cases: MergedBranches`, 2 tests.)
-   - `log.jsonl` conflicts whenever both branches recorded something.
+   - `log.jsonl` conflicts whenever both branches recorded something. *Fixed by #34:* the store's `.gitattributes` sets `log.jsonl merge=union` (written at setup, added to an older store at its next session start).
    - Two lessons can share an id (both `L-0002`). The "shown" record is keyed by id, so the second one in a folder is never shown, and `nsit end L-0002` picks one of them.
 
    *Fix:* create `.claude/nsit/.gitattributes` with `log.jsonl merge=union`. At session start, renumber a duplicate id to the next free one and log it.
