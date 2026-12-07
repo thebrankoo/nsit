@@ -2,7 +2,7 @@
 
     lessons/<id>-<slug>.md   one file per active or stale lesson (committed; see stale.py)
     lessons/archive/         lessons that ended, with the reason (committed; never shown to Claude, see ending.py)
-    log.jsonl                append-only change history (committed)
+    log.jsonl                append-only change history (committed; union-merged by git, see .gitattributes)
     drafts/D-<n>.md          remarks flagged as lessons but never recorded (gitignored, see drafts.py)
     failures.json            the latest failed commands, kept across sessions (gitignored, see failures.py)
     remarks.json             the person's words from the last turns Claude skipped (gitignored, see remarks.py)
@@ -27,6 +27,7 @@ from . import redact
 STORE_DIR = Path(".claude") / "nsit"
 CRONS_PREFIX = "crons-"
 GITIGNORE = [".state/", "drafts/", "failures.json", "failures.lock", "remarks.json", "remarks.lock"]
+GITATTRIBUTES = ["log.jsonl merge=union"]
 
 
 def now():
@@ -101,6 +102,12 @@ class Store:
         missing = [line for line in GITIGNORE if line not in have]
         if missing:
             gi.write_text("".join(f"{line}\n" for line in have + missing))
+        # Two branches that both appended to the log merge without a conflict: git keeps both sides' lines.
+        ga = self.dir / ".gitattributes"
+        lines = ga.read_text().splitlines() if ga.exists() else []
+        missing = [line for line in GITATTRIBUTES if line not in (l.strip() for l in lines)]
+        if missing:
+            ga.write_text("".join(f"{line}\n" for line in lines + missing))
 
     def clear_state(self, keep=()):
         if self.state_dir.is_dir():

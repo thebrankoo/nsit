@@ -22,6 +22,7 @@ LOCATIONS = [
     (".claude/nsit/.state", True),
     (".claude/nsit/log.jsonl", False),
     (".claude/nsit/.gitignore", False),
+    (".claude/nsit/.gitattributes", False),
     (".claude/nsit/lessons", True),
     (".claude/nsit/lessons/archive", True),
     (".claude/nsit/drafts", True),

@@ -502,7 +502,7 @@ class Plumbing(Scenario):
         self.everything()
         committed = [".claude/nsit/lessons/" + self.project.lesson_files()[0].name,
                      ".claude/nsit/lessons/archive/" + self.archived()[0].name,
-                     ".claude/nsit/log.jsonl", ".claude/nsit/.gitignore"]
+                     ".claude/nsit/log.jsonl", ".claude/nsit/.gitignore", ".claude/nsit/.gitattributes"]
         scratch = [".claude/nsit/drafts/" + self.project.draft_files()[0].name, ".claude/nsit/failures.json",
                    ".claude/nsit/remarks.json", ".claude/nsit/.state/turn.json"]
         for rel in committed:
