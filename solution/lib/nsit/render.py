@@ -12,7 +12,8 @@ STANDING_INSTRUCTION = (
     "[nsit] When the person states a decision, convention, correction or temporary rule meant to outlast this "
     "task, or you find the working way after a failed command, record it as a lesson in the same turn with "
     "`nsit add` (exact form: the record-lesson skill). One-off requests for the current task are not lessons. "
-    "When a lesson's \"Ends when\" condition has come true, end it: `nsit end <id> --because \"<what happened>\"`."
+    "When a remind lesson's \"Ends when\" condition has come true, end it: `nsit end <id> --because \"<what "
+    "happened>\"`. For a gate or block lesson, tell the person instead: only they can lift it."
 )
 
 
@@ -79,7 +80,7 @@ def blocked(lessons, command=False):
     what = "command" if command else "change"
     head = (f"[nsit block] This {what} breaks a block-mode lesson, so it is refused every time, not "
             f"once. Do not retry it: do it the way the lesson says, or tell the person what stops you. Only the "
-            f"person can lift this (by ending or editing the lesson file).")
+            f"person can lift this. If you think it should no longer apply, tell them why; Claude can't end it.")
     return "\n".join([head, *(one_line(fm) for fm in lessons)])
 
 
@@ -208,7 +209,8 @@ def _until(until):
     if not until:
         return "No end condition: it applies until it is ended or replaced."
     if until.get("kind") == "text":
-        return f"{until.get('text')} (the plugin can't check this itself; Claude ends the lesson when it holds)"
+        return (f"{until.get('text')} (the plugin can't check this itself; when it holds, Claude ends a remind "
+                f"lesson and the person a gate or block one)")
     kind = until.get("kind")
     what = {"branch_merged": f"the branch `{until.get('branch')}` is merged",
             "date": f"the day {until.get('date')} has come",
@@ -219,7 +221,8 @@ def _until(until):
 
 def _ended(ended):
     who = {"condition": "the plugin, its end condition was met",
-           "supersede": "the plugin, a newer lesson replaced it"}.get(ended.get("by"), "Claude, with `nsit end`")
+           "supersede": "the plugin, a newer lesson replaced it",
+           "person": "the person, with `nsit end`"}.get(ended.get("by"), "Claude, with `nsit end`")
     return f"At {ended.get('time')}, by {who}: {ended.get('reason')}"
 
 
@@ -307,8 +310,8 @@ def stale_report(repaired=(), stale=(), revived=(), instructions=()):
                     for fm, moves in repaired])
     if stale:
         out += ["[nsit] Stale lessons: the paths they name are gone and git shows no rename, so they are no longer "
-                "applied. Tell the person; they can restore the paths, or you end the lesson with "
-                "`nsit end <id> --because \"<why>\"`:"]
+                "applied. Tell the person; they can restore the paths, or you end a remind lesson with "
+                "`nsit end <id> --because \"<why>\"` (a gate or block one only they can end):"]
         out += cap([f"- [{fm.get('id')}] {_clip(fm.get('rule') or '', 80)} (gone: {', '.join((fm.get('stale') or {}).get('paths') or [])})"
                     for fm in stale])
     if revived:

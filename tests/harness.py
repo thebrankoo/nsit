@@ -81,10 +81,11 @@ class Project:
                               cwd=self.root, env=env, timeout=20)
         return Result(proc)
 
-    def nsit(self, *args, stdin="", cwd=None):
-        """Run the CLI the way Claude's Bash tool would: from the project folder, no CLAUDE_PROJECT_DIR."""
+    def nsit(self, *args, stdin="", cwd=None, env=None):
+        """Run the CLI from the project folder, no CLAUDE_PROJECT_DIR. Without `env` it runs as the person in
+        their own terminal; env={"CLAUDECODE": "1"} runs it the way Claude's Bash tool does (#44)."""
         proc = subprocess.run([str(CLI), *args], input=stdin, capture_output=True, text=True,
-                              cwd=cwd or self.root, env=self.env(), timeout=20)
+                              cwd=cwd or self.root, env=self.env(**(env or {})), timeout=20)
         return Result(proc)
 
     # --- what a person or grader can see --------------------------------------------------------

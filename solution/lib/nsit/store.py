@@ -271,7 +271,7 @@ class Store:
 
     def end_lesson(self, path, fm, reason, how):
         """Move a lesson to the archive, marked ended with the reason and who ended it ("condition": the plugin
-        saw it met; "claude": `nsit end`). The reason is redacted. Returns the archived lesson, or None if the
+        saw it met; "claude" or "person": `nsit end`, run by Claude or in the person's own terminal). The reason is redacted. Returns the archived lesson, or None if the
         file was already gone (a parallel hook ended it first). Raises redact.SecretRefused, leaving the lesson."""
         if not path.exists():
             return None

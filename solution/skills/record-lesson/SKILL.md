@@ -129,7 +129,9 @@ The plugin ends a lesson whose `branch_merged`, `date`, `path_exists` or `path_m
 nsit end L-0001 --because "the vendor confirmed the API freeze on the 5th"
 ```
 
-It moves the lesson to `.claude/nsit/lessons/archive/` with the reason, and it is never shown again. The same command ends any lesson the person says no longer applies.
+It moves the lesson to `.claude/nsit/lessons/archive/` with the reason, and it is never shown again. The same command ends any remind lesson the person says no longer applies.
+
+A **gate** or **block** lesson is not yours to end, update or supersede: `nsit end`, `nsit add --update` and `nsit add --supersedes` refuse it when you run them, and change nothing. When its end condition has come true, or you think it no longer fits, tell the person why. They lift it from their own terminal (`nsit end <id> --because "…"`) or by editing or deleting the lesson file.
 
 ## When a command failed
 

@@ -262,8 +262,9 @@ class SessionStartIsUnchanged(SubagentStartTest):
             "[nsit] When the person states a decision, convention, correction or temporary rule meant to outlast "
             "this task, or you find the working way after a failed command, record it as a lesson in the same turn "
             "with `nsit add` (exact form: the record-lesson skill). One-off requests for the current task are not "
-            "lessons. When a lesson's \"Ends when\" condition has come true, end it: `nsit end <id> --because "
-            "\"<what happened>\"`. Always-on lessons for this project, follow them:\n"
+            "lessons. When a remind lesson's \"Ends when\" condition has come true, end it: `nsit end <id> "
+            "--because \"<what happened>\"`. For a gate or block lesson, tell the person instead: only they can "
+            "lift it. Always-on lessons for this project, follow them:\n"
             "- [L-0001] Keep money amounts as integer cents. Why: Float rounding put wrong totals on invoices.\n"
             "- [L-0002] Use pnpm, not npm. Why: npm rewrites the lockfile."))
 

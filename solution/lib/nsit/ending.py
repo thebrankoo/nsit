@@ -8,7 +8,8 @@ after a Bash command that moves the work (`git merge`, `pull`, `checkout`, `swit
     path_exists     the path now exists in the project
     path_missing    the path is gone from the project
 
-The fifth, `text`, is shown with the lesson and ended by Claude with `nsit end` (see cli.py).
+The fifth, `text`, is shown with the lesson and ended with `nsit end` (see cli.py): by Claude for a remind lesson,
+by the person for a gate or block one (ADR 0012).
 A met condition ends the lesson: store.end_lesson moves it to lessons/archive/ with the reason.
 """
 import os

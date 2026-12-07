@@ -48,6 +48,10 @@ A lesson file is yours to edit. The frontmatter is one `key: value` per line; a 
 
 If a line cannot be read (a trailing comma in a list, a missing quote, a `mode` that is not `remind`, `gate` or `block`, a value written over several lines, or a deleted `status`, `mode`, `rule`, `scope` or `id` line; the other lines can be deleted without harm), the lesson is **not applied** at all, rather than applied on a guess: it would otherwise lose its scope and apply everywhere. Session start tells you and Claude which lesson and which line, `nsit list` shows it under "Unreadable", and the plugin never rewrites that file, so your edit stays as you wrote it. Fix the line and the lesson applies again by itself. `nsit end` refuses to end it until then.
 
+### Only you lift a gate or block lesson
+
+Claude can end, rewrite or replace a **remind** lesson. A **gate** or **block** lesson is yours: when Claude runs `nsit end`, `nsit add --update` or `nsit add --supersedes` on one, the command refuses and changes nothing, and Claude tells you why it thinks the lesson should go. You lift it from your own terminal, `nsit end L-0001 --because "…"`, or by editing or deleting its file. Editing the lesson file directly is left to Claude Code's own permissions and to your review of the diff (ADR 0012).
+
 The plugin edits `CLAUDE.md` or `.claude/rules/` only to fix an existing line in place, through Claude's own Edit tool, so you approve each edit. It never adds a lesson to them. Secrets (keys, tokens, passwords) are redacted before anything is written, and nothing is copied from conversation transcripts.
 
 ## Size limits
