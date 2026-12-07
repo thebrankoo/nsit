@@ -39,6 +39,8 @@ nsit never reads or writes through a symlink there. If `.claude`, `.claude/nsit`
 | `.claude/nsit/drafts/D-0001.md` | Remarks flagged as lessons but never recorded | gitignored |
 | `.claude/nsit/failures.json` | The latest failed commands, kept across sessions | gitignored |
 | `.claude/nsit/remarks.json` | Skipped remarks: your words (redacted) from the last 20 messages Claude decided were one-offs, so saying one again is noticed (ADR 0010) | gitignored |
+| `.claude/nsit/failures.lock` | Empty lock file, so two hooks running at once don't both rewrite `failures.json` and lose a failure | gitignored |
+| `.claude/nsit/remarks.lock` | Empty lock file, so two hooks running at once don't both rewrite `remarks.json` and lose a remark | gitignored |
 | `.claude/nsit/.state/` | Session scratch (the current turn, what was already shown, judge verdicts, the skip record `skipped.jsonl`, and `crons-*.json`, SHA-256 hashes of each session's scheduled prompts); cleared at every session start, except that the hashes survive compaction | gitignored |
 | `.claude/nsit/.gitignore` | Created by the plugin to keep the gitignored items above out of git | committed |
 

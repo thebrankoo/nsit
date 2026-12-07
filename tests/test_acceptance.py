@@ -482,7 +482,6 @@ class Plumbing(Scenario):
         s.stop(session_crons=["check the deploy"])
         return s
 
-    @unittest.expectedFailure  # #28 finding: failures.lock and remarks.lock (store root) are not in the README's table
     def test_the_readme_names_every_file_the_plugin_writes(self):
         self.everything()
         readme = (REPO / "README.md").read_text()
