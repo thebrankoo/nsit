@@ -105,7 +105,10 @@ An active lesson that a new lesson may contradict or repeat: it has the same tar
 _Avoid_: clash, collision
 
 **Ended**:
-Said of a lesson whose end condition was met, or that Claude ended with `nsit end`. It moves to the archive with the reason it ended.
+Said of a lesson whose end condition was met, or that someone ended with `nsit end`: Claude ends only a remind lesson, the person any lesson (ADR 0012). It moves to the archive with the reason it ended.
+
+**Lift**:
+To end, update or supersede a gate or block lesson, or edit or delete its file. Only the person lifts one: Claude's `nsit end`, `nsit add --update` and `nsit add --supersedes` refuse it (ADR 0012). Claude ends, updates and supersedes remind lessons freely.
 
 **Archive**:
 Where ended and superseded lessons are kept (`.claude/nsit/lessons/archive/`): still readable as history, never shown to Claude again.

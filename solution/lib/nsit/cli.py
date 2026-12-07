@@ -1,6 +1,7 @@
 """The `nsit` CLI, run by Claude through Bash. Errors are actionable messages with a non-zero exit,
 so Claude can fix the call in the same turn."""
 import json
+import os
 
 from . import conflicts, drafts, ending, failures, instructions, judge
 from . import lesson as lessonfmt
@@ -19,7 +20,8 @@ USAGE = """usage: nsit <command>
                         the person's last message was not a lesson (a one-off request): say so, silently
   nsit discard <id>     drop a draft (D-0001) that is not worth keeping
   nsit end <id> --because "..."
-                        end a lesson (L-0001) whose end condition has come true: it is archived with the reason
+                        end a lesson (L-0001) whose end condition has come true: it is archived with the reason.
+                        Run by Claude, it ends only a remind lesson: a gate or block lesson only the person lifts
   nsit list             show the active lessons and the drafts
   nsit fix-instructions
                         list the lines of CLAUDE.md and .claude/rules/ that a lesson contradicts, that name a path
@@ -92,15 +94,26 @@ def add(store, args, stdin, stdout, stderr):
             stderr.write(f"nsit add: nothing was recorded. There is no draft {from_draft!r}: leave out "
                          f"\"from_draft\", or use an id from the drafts list (`nsit list`).\n")
             return 2
+        given = {k for k in ("target", "polarity") if isinstance(data, dict) and k in data}
         fm = lessonfmt.from_input(data, store.read_turn(), store.next_id(), now(), failure)
         ending.on_add(store, fm)
         decision = _decide(store, fm, choice, stderr)
         if decision is None:
             return 2
+        held = _held(decision)
+        if held and choice["kind"] in ("supersede", "update"):
+            stderr.write(_person_only("nsit add", *held, store, "change"))
+            return 2
+        if held:  # the same gate or block lesson said again: it is already there, and stays as it is
+            kept = held[1]
+            stdout.write(f"{kept['id']} is already recorded ({kept['mode']} mode), so nothing was changed: only the "
+                         f"person can change a gate or block lesson.\n")
+            _settle_sources(store, {**fm, "id": kept["id"]}, "update", failure, from_draft)
+            return 0
         replaced = []
         if decision["kind"] == "update":
             old_path, old = decision["target"]
-            fm = _as_update(fm, old)
+            fm = _as_update(fm, old, given)
             path, fm = store.write_lesson(fm, old_path)
         else:
             if decision["kind"] == "supersede":
@@ -126,13 +139,7 @@ def add(store, args, stdin, stdout, stderr):
             continue
         if target:
             archived.append((old["id"], target))
-    if failure:
-        failures.mark_lesson(store, failure["id"], fm["id"])
-    if from_draft:  # completes an earlier remark: says nothing about the one flagged in this turn
-        drafts.remove(store, from_draft)
-        store.append_log({"action": "complete-draft", "draft": from_draft, "id": fm["id"]})
-    elif not (failure and lessonfmt.is_failure(fm)):  # a lesson learned from a command says nothing about the remark
-        _settle_turn(store, "update" if updated else "add", fm["id"])
+    _settle_sources(store, fm, "update" if updated else "add", failure, from_draft)
     where = ("always-on: shown at the start of every session and to every subagent" if lessonfmt.is_always_on(fm)
              else "shown where its scope applies")
     rel = path.relative_to(store.root)
@@ -149,6 +156,18 @@ def add(store, args, stdin, stdout, stderr):
         stdout.write(f"Superseded {old_id}: moved to {target.relative_to(store.root)}\n")
     stdout.write(instructions.pointer(store.root, [(path, fm)]))
     return 0
+
+
+def _settle_sources(store, fm, how, failure, from_draft):
+    """What the recorded lesson `fm` came from is dealt with: the failed command it was learned from, the draft
+    it completes, or else the remark flagged in this turn."""
+    if failure:
+        failures.mark_lesson(store, failure["id"], fm["id"])
+    if from_draft:  # completes an earlier remark: says nothing about the one flagged in this turn
+        drafts.remove(store, from_draft)
+        store.append_log({"action": "complete-draft", "draft": from_draft, "id": fm["id"]})
+    elif not (failure and lessonfmt.is_failure(fm)):  # a lesson learned from a command says nothing about the remark
+        _settle_turn(store, how, fm["id"])
 
 
 def fix_instructions(store, args, stdout, stderr):
@@ -260,13 +279,43 @@ def _candidate(c):
     return f"{fm.get('id')} {rule} [{c['why']}]"
 
 
-def _as_update(new, old):
-    """The new lesson written over `old`: it keeps the old id, mode, violation count and what it replaced."""
+def _as_update(new, old, given=()):
+    """The new lesson written over `old`: it keeps the old id, mode, violation count and what it replaced, and its
+    target and polarity unless the input gave them (`given`; an explicit null clears one)."""
     out = {**new, "id": old["id"], "mode": old.get("mode") or new["mode"], "violations": old.get("violations") or 0,
            "supersedes": old.get("supersedes")}
+    for k in ("target", "polarity"):
+        if k not in given:
+            out[k] = old.get(k)
     for k, v in old.items():  # anything else kept on the old lesson (hand-added keys) stays
         out.setdefault(k, v)
     return out
+
+
+PROTECTED = ("gate", "block")  # modes only the person lifts or changes (ADR 0012)
+
+
+def _from_claude():
+    """Whether Claude runs this command: Claude Code sets CLAUDECODE=1 for the commands its Bash tool runs."""
+    return os.environ.get("CLAUDECODE") == "1"
+
+
+def _held(decision):
+    """(path, lesson) of the first gate or block lesson this decision would change, when Claude runs it; else
+    None. One is enough to refuse the whole command, whatever else it lists."""
+    if not _from_claude():
+        return None
+    targets = decision.get("targets") or ([decision["target"]] if decision.get("target") else [])
+    return next(((p, fm) for p, fm in targets if fm.get("mode") in PROTECTED), None)
+
+
+def _person_only(who, path, fm, store, verb):
+    """Why Claude can't lift or change a gate or block lesson, and how the person can."""
+    lid, rel = fm["id"], path.relative_to(store.root)
+    why = "why it should end" if verb == "lift" else "what should change and why"
+    return (f"{who}: {lid} is a {fm.get('mode')} lesson, and only the person can {verb} it. Nothing was changed. "
+            f"Tell them {why}. They can run nsit end {lid} --because \"…\" in their own terminal, or edit or delete "
+            f"{rel}.\n")
 
 
 def skip(store, args, stderr):
@@ -288,7 +337,8 @@ def skip(store, args, stderr):
 
 
 def end(store, args, stdout, stderr):
-    """Claude ends a lesson whose condition has come true (the one kind the plugin cannot check: `text`)."""
+    """End a lesson whose condition has come true (the one kind the plugin cannot check: `text`). Claude may end
+    a remind lesson; a gate or block lesson only the person ends, from their own terminal (ADR 0012)."""
     usage = 'nsit end: give one lesson id and why it ended, e.g. nsit end L-0001 --because "the redesign shipped"\n'
     reason = _option(args[1:], "--because") if args else None
     if not (reason or "").strip():
@@ -306,8 +356,12 @@ def end(store, args, stdout, stderr):
         stderr.write(f"nsit end: there is no active or stale lesson {args[0]!r}. `nsit list` shows the lessons.\n")
         return 2
     path, fm = found
+    claude = _from_claude()
+    if claude and fm.get("mode") in PROTECTED:
+        stderr.write(_person_only("nsit end", path, fm, store, "lift"))
+        return 2
     try:
-        store.end_lesson(path, fm, reason, "claude")
+        store.end_lesson(path, fm, reason, "claude" if claude else "person")
     except redact.SecretRefused as e:
         return _refuse(stderr, e, "nsit end")
     stdout.write(f"Ended {fm['id']}: {fm['rule']} It is archived and will not be shown again.\n")

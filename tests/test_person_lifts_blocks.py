@@ -1,0 +1,239 @@
+"""Issue #44: only the person lifts a gate or block lesson.
+
+Claude runs `nsit` through its Bash tool, where Claude Code sets CLAUDECODE=1. There, `nsit end`, `nsit add
+--update` and `nsit add --supersedes` refuse a gate or block lesson and change nothing. The person runs the same
+commands in their own terminal, and a remind lesson stays free for both (ADR 0012)."""
+import json
+
+from harness import PluginTest, Session, lesson
+
+CLAUDE = {"CLAUDECODE": "1"}
+NO_VERIFY = lesson(rule="Never commit with --no-verify.", why="The hooks run the tests.",
+                   source={"by": "user", "words": "never use --no-verify"},
+                   scope={"commands": ["^git commit"]}, target="--no-verify", polarity="forbid")
+PNPM = lesson(rule="Use pnpm to install packages.", why="npm rewrites the lockfile.",
+              source={"by": "user", "words": "we use pnpm here"}, scope={"tasks": ["install", "dependencies"]})
+FREEZE = lesson(rule="Do not change files in src/pages/pricing/.", why="The redesign is rewriting that page.",
+                source={"by": "user", "words": "leave src/pages/pricing alone"},
+                scope={"paths": ["src/pages/pricing/**"]})
+PRICING = "src/pages/pricing/Plans.tsx"
+
+
+class Base(PluginTest):
+    def setUp(self):
+        super().setUp()
+        self.s = Session(self.project)
+        self.s.start()
+        self.s.say("work on the project")
+
+    def record(self, data, mode=None):
+        r = self.project.nsit("add", "--distinct", stdin=json.dumps(data))
+        self.assertEqual(r.code, 0, r)
+        lid = r.out.split()[1].rstrip(":")
+        if mode:
+            self.project.set_mode(lid, mode)
+        return lid
+
+    def nsit(self, *args, data=None, claude=True):
+        stdin = json.dumps(data) if data is not None else ""
+        return self.project.nsit(*args, stdin=stdin, env=CLAUDE if claude else None)
+
+    def snapshot(self):
+        """Every file under lessons/ (archive too) and the log: what a refusal must leave as it was."""
+        d = self.project.store / "lessons"
+        files = {str(p.relative_to(d)): p.read_text() for p in sorted(d.rglob("*.md"))}
+        return files, self.project.log()
+
+    def archived(self):
+        d = self.project.store / "lessons" / "archive"
+        return sorted(d.glob("*.md")) if d.is_dir() else []
+
+    def assert_refused(self, r, before, lid, mode, verb="lift"):
+        self.assertEqual(r.code, 2, r)
+        self.assertIn(f"{lid} is a {mode} lesson, and only the person can {verb} it. Nothing was changed.", r.err)
+        self.assertIn(f'nsit end {lid} --because "…"', r.err)
+        self.assertIn(f"or edit or delete .claude/nsit/lessons/{lid}-", r.err)
+        self.assertEqual(self.snapshot(), before)
+
+
+class ClaudeIsRefused(Base):
+    def test_end_on_a_block_lesson_is_refused_with_the_exact_text(self):
+        lid = self.record(NO_VERIFY)
+        self.assertEqual(self.project.field(lid, "mode"), "block")
+        before = self.snapshot()
+        r = self.nsit("end", lid, "--because", "not needed")
+        self.assert_refused(r, before, lid, "block")
+        [f] = self.project.lesson_files()
+        self.assertEqual(r.err, (
+            f"nsit end: {lid} is a block lesson, and only the person can lift it. Nothing was changed. Tell them "
+            f"why it should end. They can run nsit end {lid} --because \"…\" in their own terminal, or edit or "
+            f"delete .claude/nsit/lessons/{f.name}.\n"))
+
+    def test_end_on_a_gate_lesson_is_refused(self):
+        lid = self.record(PNPM, mode="gate")
+        before = self.snapshot()
+        self.assert_refused(self.nsit("end", lid, "--because", "x"), before, lid, "gate")
+
+    def test_update_of_a_block_or_gate_lesson_is_refused(self):
+        for mode in ("block", "gate"):
+            with self.subTest(mode=mode):
+                lid = self.record({**PNPM, "rule": f"Use pnpm ({mode}) to install."}, mode=mode)
+                before = self.snapshot()
+                r = self.nsit("add", "--update", lid, data={**PNPM, "rule": "Use anything.", "scope": {"paths": ["nowhere/**"]}})
+                self.assert_refused(r, before, lid, mode, verb="change")
+                self.assertTrue(r.err.startswith(f"nsit add: {lid} is a {mode} lesson"), r.err)
+
+    def test_supersedes_of_a_block_lesson_is_refused(self):
+        lid = self.record(NO_VERIFY)
+        before = self.snapshot()
+        r = self.nsit("add", "--supersedes", lid, data={**PNPM, "rule": "Commit however you like."})
+        self.assert_refused(r, before, lid, "block", verb="change")
+
+    def test_a_supersedes_list_mixing_remind_and_block_is_refused_as_a_whole(self):
+        remind = self.record(PNPM)
+        block = self.record(NO_VERIFY)
+        before = self.snapshot()
+        r = self.nsit("add", "--supersedes", remind, "--supersedes", block,
+                      data={**PNPM, "rule": "Use bun to install packages."})
+        self.assert_refused(r, before, block, "block", verb="change")
+        self.assertEqual(self.archived(), [])
+
+    def test_an_id_in_another_case_or_with_spaces_does_not_slip_through(self):
+        lid = self.record(NO_VERIFY)
+        before = self.snapshot()
+        for bad in (lid.lower(), f" {lid} ", f"{lid} "):
+            with self.subTest(id=bad):
+                r = self.nsit("end", bad, "--because", "x")
+                self.assertEqual(r.code, 2, r)
+                self.assertEqual(self.snapshot(), before)
+                r = self.nsit("add", "--update", bad, data={**PNPM, "rule": "Anything goes."})
+                self.assertEqual(r.code, 2, r)
+                self.assertEqual(self.snapshot(), before)
+                r = self.nsit("add", "--supersedes", bad, data={**PNPM, "rule": "Anything goes."})
+                self.assertEqual(r.code, 2, r)
+                self.assertEqual(self.snapshot(), before)
+
+    def test_an_id_with_spaces_reaches_the_lesson_and_is_refused_as_a_block(self):
+        lid = self.record(NO_VERIFY)
+        before = self.snapshot()
+        for flag in ("--update", "--supersedes"):
+            with self.subTest(flag=flag):
+                r = self.nsit("add", flag, f" {lid} ", data={**PNPM, "rule": "Anything goes."})
+                self.assert_refused(r, before, lid, "block", verb="change")
+
+    def test_a_lesson_escalated_to_block_mid_session_is_protected_from_then_on(self):
+        lid = self.record(FREEZE)
+        self.assertEqual(self.nsit("end", lid, "--because", "x").code, 0)  # remind: free
+        lid = self.record(FREEZE)
+        for _ in range(2):
+            self.s.pre_edit(PRICING)
+            self.s.post_edit(PRICING)
+        self.assertEqual(self.project.field(lid, "mode"), "block")
+        before = self.snapshot()
+        self.assert_refused(self.nsit("end", lid, "--because", "x"), before, lid, "block")
+
+    def test_a_block_lesson_with_a_text_end_condition_is_ended_only_by_the_person(self):
+        lid = self.record({**NO_VERIFY, "until": "the CI migration is done"})
+        before = self.snapshot()
+        self.assert_refused(self.nsit("end", lid, "--because", "CI migrated"), before, lid, "block")
+        r = self.nsit("end", lid, "--because", "CI migrated", claude=False)
+        self.assertEqual(r.code, 0, r)
+        self.assertEqual(self.project.lesson_files(), [])
+
+    def test_the_same_block_lesson_said_again_is_left_as_it_is(self):
+        lid = self.record(NO_VERIFY)
+        before = self.snapshot()
+        r = self.nsit("add", data={**NO_VERIFY, "target": None, "why": "Changed my mind."})
+        self.assertEqual(r.code, 0, r)
+        self.assertIn(f"{lid} is already recorded", r.out)
+        self.assertEqual(self.snapshot()[0], before[0])
+
+    def test_the_same_block_lesson_from_a_draft_still_completes_the_draft(self):
+        lid = self.record(NO_VERIFY)
+        self.s.say("never use --no-verify, I said")
+        self.s.stop()
+        self.s.stop(active=True)
+        [draft] = self.project.draft_files()
+        did = draft.stem
+        r = self.nsit("add", data={**NO_VERIFY, "from_draft": did})
+        self.assertEqual(r.code, 0, r)
+        self.assertIn(f"{lid} is already recorded", r.out)
+        self.assertEqual(self.project.draft_files(), [])
+
+
+class ThePersonCan(Base):
+    def test_end_update_and_supersedes_work_without_claudecode(self):
+        a = self.record(NO_VERIFY)
+        r = self.nsit("end", a, "--because", "the hooks are gone", claude=False)
+        self.assertEqual(r.code, 0, r)
+        [archived] = self.archived()
+        self.assertIn('"by": "person"', archived.read_text())
+        self.assertEqual([e for e in self.project.log() if e["action"] == "end"][-1]["by"], "person")
+
+        b = self.record(PNPM, mode="gate")
+        r = self.nsit("add", "--update", b, data={**PNPM, "rule": "Use pnpm, never npm."}, claude=False)
+        self.assertEqual(r.code, 0, r)
+        self.assertIn(f"Updated {b}", r.out)
+
+        c = self.record(FREEZE, mode="block")
+        r = self.nsit("add", "--supersedes", c, data={**FREEZE, "rule": "Leave src/pages/ alone."}, claude=False)
+        self.assertEqual(r.code, 0, r)
+        self.assertIn(f"Superseded {c}", r.out)
+
+
+class RemindStaysFree(Base):
+    def test_claude_ends_updates_and_supersedes_a_remind_lesson(self):
+        a = self.record(PNPM)
+        r = self.nsit("end", a, "--because", "we moved to bun")
+        self.assertEqual(r.code, 0, r)
+        [archived] = self.archived()
+        self.assertIn('"by": "claude"', archived.read_text())
+        self.assertEqual([e for e in self.project.log() if e["action"] == "end"][-1]["by"], "claude")
+
+        b = self.record(FREEZE)
+        r = self.nsit("add", "--update", b, data={**FREEZE, "rule": "Do not touch src/pages/pricing/."})
+        self.assertEqual(r.code, 0, r)
+        r = self.nsit("add", "--supersedes", b, data={**FREEZE, "rule": "Leave src/pages/ alone."})
+        self.assertEqual(r.code, 0, r)
+
+
+class UpdateKeepsTargetAndPolarity(Base):
+    def test_update_without_target_or_polarity_keeps_the_old_ones(self):
+        lid = self.record({**PNPM, "target": "package manager", "polarity": "require"})
+        r = self.nsit("add", "--update", lid, data={**PNPM, "rule": "Use pnpm for every install."})
+        self.assertEqual(r.code, 0, r)
+        self.assertEqual(self.project.field(lid, "target"), "package manager")
+        self.assertEqual(self.project.field(lid, "polarity"), "require")
+
+    def test_an_explicit_null_clears_them(self):
+        lid = self.record({**PNPM, "target": "package manager", "polarity": "require"})
+        r = self.nsit("add", "--update", lid,
+                      data={**PNPM, "rule": "Use pnpm for every install.", "target": None, "polarity": None})
+        self.assertEqual(r.code, 0, r)
+        text = next(f for f in self.project.lesson_files() if f.name.startswith(lid)).read_text()
+        self.assertNotIn("package manager", text)
+        self.assertNotIn('polarity: "require"', text)
+
+
+class Texts(Base):
+    def test_the_standing_instruction_lets_claude_end_only_remind_lessons(self):
+        ctx = Session(self.project).start().context()
+        self.assertIn("When a remind lesson's \"Ends when\" condition has come true, end it: "
+                      "`nsit end <id> --because \"<what happened>\"`. For a gate or block lesson, tell the person "
+                      "instead: only they can lift it.", ctx)
+
+    def test_the_block_refusal_no_longer_says_editing_is_how_claude_lifts_it(self):
+        self.record(NO_VERIFY)
+        out = self.s.pre_bash("git commit --no-verify -m wip").json()["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "deny")
+        reason = out["permissionDecisionReason"]
+        self.assertIn("Only the person can lift this. If you think it should no longer apply, tell them why; "
+                      "Claude can't end it.", reason)
+        self.assertNotIn("by ending or editing the lesson file", reason)
+
+    def test_the_hook_still_approves_these_exact_nsit_calls(self):
+        for cmd in ('nsit end L-0001 --because "it is merged"', "nsit add --update L-0001 <<'EOF'\n{}\nEOF",
+                    "nsit add --supersedes L-0001 <<'EOF'\n{}\nEOF"):
+            with self.subTest(cmd=cmd):
+                out = self.s.pre_bash(cmd).json()["hookSpecificOutput"]
+                self.assertEqual(out["permissionDecision"], "allow")
