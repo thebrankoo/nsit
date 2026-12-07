@@ -49,6 +49,7 @@ class Project:
         self.root = Path(root)
         # No model call in tests unless one asks for it: NSIT_JUDGE is the judge command (ADR 0004), "off" is none.
         self.env_extra = {"NSIT_NOW": FIXED_NOW, "NSIT_JUDGE": "off"}
+        self.last_prompt_id = None  # of the last message any session said here: whose verdict to wait for
 
     @classmethod
     def make(cls, testcase):
@@ -111,12 +112,14 @@ class Project:
         return sorted(d.glob("judge-*.json")) if d.is_dir() else []
 
     def wait_for_verdict(self, timeout=15):
-        """The judge runs in the background: wait until it has written a verdict. Returns the file, or None."""
+        """The judge runs in the background: wait until it has written its verdict on the last message said.
+        Returns the file, or None. Only that message's file counts: the judge of an earlier message can finish
+        late and leave its own verdict after the newer message cleared the old ones."""
+        f = self.store / ".state" / f"judge-{self.last_prompt_id}.json"
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            files = self.verdict_files()
-            if files:
-                return files[-1]
+            if f.exists():
+                return f
             time.sleep(0.05)
         return None
 
@@ -167,7 +170,7 @@ class Session:
     def say(self, prompt, source=None):
         """A UserPromptSubmit. `source` is the payload field Claude Code declares but does not send yet (#16);
         left out, the payload has the 7 keys the probes logged."""
-        self.prompt_id = str(uuid.uuid4())
+        self.prompt_id = self.p.last_prompt_id = str(uuid.uuid4())
         payload = {**self._base("UserPromptSubmit"), "permission_mode": "default",
                    "prompt": prompt, "prompt_id": self.prompt_id}
         if source is not None:
