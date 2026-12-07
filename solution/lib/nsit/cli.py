@@ -375,10 +375,14 @@ def end(store, args, stdout, stderr):
 
 
 def _renumber(store, stdout):
-    """Repair duplicate lesson ids (ids.renumber) before a command looks a lesson up by id, and say what moved."""
-    done = ids.renumber(store)
+    """Renumber duplicate lesson ids (ids.renumber) before a command looks a lesson up by id, and say what moved.
+    One that fails (the lock or the log can't be written) leaves the ids as they were: the command goes on."""
+    try:
+        done = ids.renumber(store)
+    except (OSError, redact.SecretRefused):
+        return
     if done:
-        stdout.write(render.renumber_report(done, store.root).replace("[nsit] ", "") + "\n")
+        stdout.write(render.renumber_report(done, store.root, prefix="") + "\n")
 
 
 def _settle_turn(store, how, lesson_id=None):
@@ -436,7 +440,7 @@ def list_(store, stdout):
             stdout.write(f"{fm['id']} {render.clip(fm['rule'], LIST_RULE)} (gone: {render.clip(gone, LIST_WHERE)})\n")
     dups = ids.find(store)
     if dups:
-        stdout.write("Duplicate ids (two lessons share one; the next session start renumbers the later one):\n")
+        stdout.write("Duplicate ids (two lessons share one; the next session start, `nsit end` or `nsit add --supersedes/--update` renumbers the later one):\n")
         for lesson_id, names in sorted(dups.items()):
             stdout.write(f"{lesson_id} {', '.join(names)}\n")
     held = store.unreadable()

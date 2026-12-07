@@ -85,7 +85,10 @@ def session_start(payload, store):
     drafts.flush(store)  # a flagged remark whose turn never reached Stop must not die with .state/
     store.clear_state(keep=keep)
     _put_cli_on_path()
-    renumbered = ids.renumber(store)  # first: everything after it looks lessons up by id
+    try:  # first: everything after it looks lessons up by id
+        renumbered = ids.renumber(store)
+    except Exception:  # the lessons apply as they are; the rest of session start still comes (as _stale_report)
+        renumbered = []
     ended = ending.check(store)  # before the digest is built: an ended lesson is never shown again
     always_on, skipped = [], []
     for path, fm in store.lessons():

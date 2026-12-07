@@ -2,7 +2,7 @@
 
 Two lessons can end up with one id: two merged branches that each recorded L-0002, a lesson file copied or made by
 hand. (Two `nsit add` runs at the same moment cannot: `nsit add` picks the id and writes the file under the lessons
-lock.) `renumber` finds such duplicates and repairs them. The lesson with the earlier `source.time` keeps the id,
+lock.) `renumber` finds such duplicates and renumbers them. The lesson with the earlier `source.time` keeps the id,
 ties broken by file name; each other one gets the next free id, its file renamed with the same slug. The choice uses
 only file contents, so every clone of a merge makes the same renames and their commits merge cleanly.
 
@@ -20,7 +20,7 @@ ID = re.compile(r"L-(\d+)")
 
 
 def renumber(store):
-    """Repair every duplicate id under the lessons lock. Returns [(old id, new id, rule, path)], one per lesson
+    """Renumber every duplicate id under the lessons lock. Returns [(old id, new id, rule, path)], one per lesson
     renumbered; empty when every id is unique. The lock is taken only when a duplicate is found (and the
     search repeated under it): the usual session start, with none, writes nothing at all."""
     if not duplicates(_records(store)):
@@ -68,10 +68,10 @@ def _records(store):
     recs = [{"path": f, "fm": fm, "writable": not problems} for f, fm, problems in store._read_lessons()]
     for f in sorted(store.archive_dir.glob("*.md")) if store.archive_dir.is_dir() else []:
         try:
-            fm, bad = lessonfmt.read(f.read_text(encoding="utf-8"))
+            fm, bad = lessonfmt.read(f.read_text())
         except (OSError, ValueError):
             continue
-        recs.append({"path": f, "fm": fm, "writable": not bad})
+        recs.append({"path": f, "fm": fm, "writable": not bad and not lessonfmt.missing(fm)})
     return [r for r in recs if isinstance(r["fm"].get("id"), str) and ID.fullmatch(r["fm"]["id"])]
 
 
@@ -84,6 +84,7 @@ def _order(rec):
 
 
 def _number(lesson_id):
+    """The number in an id: 2 for L-0002."""
     return int(ID.fullmatch(lesson_id).group(1))
 
 
@@ -146,6 +147,8 @@ def _rename(store, rec, old, new):
 
 
 def _relink(store, rec, key, old, new):
+    """Point one link (`key` of the lesson `rec`) that named `old` at `new`, the id its lesson was renumbered to.
+    A superseded lesson's ended reason ("superseded by L-0002") follows it."""
     fm = dict(rec["fm"])
     if key == "superseded_by":
         fm["superseded_by"] = new

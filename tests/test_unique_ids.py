@@ -187,6 +187,17 @@ class MergedStore(PluginTest):
         actions = [e["action"] for e in self.project.log()]
         self.assertLess(actions.index("renumber"), actions.index("end"))
 
+    def test_nsit_add_supersedes_first_renumbers_then_replaces_the_lesson_that_kept_the_id(self):
+        r = self.project.nsit("add", "--supersedes", "L-0002", stdin=json.dumps(
+            lesson(rule="Billing rounds half even.", why="new tax rule", scope={"paths": ["src/billing/**"]})))
+        self.assertEqual(r.code, 0, r)
+        self.assertIn("is now L-0003", r.out)
+        self.assertIn("Superseded L-0002", r.out)
+        (archived,) = (self.project.store / "lessons" / "archive").glob("*.md")
+        self.assertIn("rounds half up", archived.read_text())  # the one that kept L-0002
+        self.assertTrue(any("integer cents" in f.read_text() and f.name.startswith("L-0003-")
+                            for f in self.project.lesson_files()))
+
     def test_two_clones_renumber_the_same_way_and_their_commits_merge_cleanly(self):
         clone = self.project.root.parent / "clone"
         subprocess.run(["git", "clone", "-q", str(self.project.root), str(clone)], check=True)
