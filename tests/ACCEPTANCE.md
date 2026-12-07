@@ -137,7 +137,7 @@ Each job has at least one scenario in `test_acceptance.py` that runs through sev
 | --- | --- | --- |
 | 70 | One `/plugin install` from the repo | `test_acceptance: Plumbing.the_marketplace_installs_the_plugin_from_this_repo`, and `./check` (`claude plugin validate`) |
 | 71 | Needs only `python3` and `git` | `test_acceptance: Plumbing.the_plugin_needs_only_the_python_standard_library`, `test_hooks: FailSilent.no_git` |
-| 72 | README says what is written where | `test_acceptance: Plumbing.the_readme_names_every_file_the_plugin_writes`. **Gap:** `failures.lock` and `remarks.lock` are not in the table |
+| 72 | README says what is written where | `test_acceptance: Plumbing.the_readme_names_every_file_the_plugin_writes` |
 | 73 | Lessons committed as readable Markdown | `test_acceptance: Plumbing.lessons_archive_and_log_are_committed_and_the_scratch_is_not`, `test_record_and_recall: LessonFile.*` |
 | 74 | Fixed headings | `test_record_and_recall: LessonFile.body_has_the_five_headings_in_order`, Job1 |
 | 75 | `nsit list` shows active, drafts, stale and ended | `test_stale: DeletedAnchors.nsit_list_shows_the_stale_lesson_apart`. **Gap:** ended lessons are not listed (`test_edge_cases: Listing.nsit_list_shows_ended_lessons_as_well`) |
@@ -175,7 +175,7 @@ These are the tests marked `expectedFailure`, most serious first. Each has a pro
 5. **Folders named in brackets.** (`test_edge_cases: Paths`.) `app/[id]/**` is read as a character class. It matches `app/i/` and `app/d/` but not `app/[id]/`, the folder layout of Next.js and SvelteKit routes. *Fix:* treat a path that exists, or that `git ls-files` knows, as a literal before reading it as a glob, or match `[...]` literally when it holds more than one character.
 6. **One unwritable lesson empties session start.** (`HandEdits.a_lesson_that_cannot_be_rewritten_does_not_hide_the_others`.) If the lessons folder is read-only and one file needs its body regenerated, the `PermissionError` ends the whole handler. Session start then prints nothing: no standing instruction and no lessons. *Fix:* catch `OSError` around `rerender` and `scrub` for each lesson.
 7. **`nsit list` leaves out ended lessons** (story 75). (`Listing`.) *Fix:* add an "Ended" section listing the archive, newest first, capped.
-8. **README table misses two files.** (`Plumbing.the_readme_names_every_file_the_plugin_writes`.) `failures.lock` and `remarks.lock` sit in the store root, gitignored, and are not named. *Fix:* add them to the table's gitignored rows.
+8. **README table misses two files.** (`Plumbing.the_readme_names_every_file_the_plugin_writes`.) `failures.lock` and `remarks.lock` sit in the store root, gitignored, and are not named. *Fixed by #33:* both are in the table's gitignored rows.
 
 Not failing tests, but worth knowing:
 
