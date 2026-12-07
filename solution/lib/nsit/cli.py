@@ -291,7 +291,7 @@ def end(store, args, stdout, stderr):
         return 2
     held = next(((name, keys) for _, name, keys in store.unreadable() if name == args[0]), None)
     if held:
-        stderr.write(f"nsit end: {held[0]} can't be ended while {render.unreadable_keys(held[1])} can't be read: "
+        stderr.write(f"nsit end: {held[0]} can't be ended while {render.unreadable_keys(held[1])}: "
                      "nsit never rewrites a file it can't read. Fix the line in .claude/nsit/lessons/ by hand "
                      "(or delete the file), then run it again.\n")
         return 2
@@ -359,9 +359,9 @@ def list_(store, stdout):
             stdout.write(f"{fm['id']} {fm['rule']} (gone: {', '.join((fm.get('stale') or {}).get('paths') or [])})\n")
     held = store.unreadable()
     if held:
-        stdout.write("Unreadable (a line can't be read: not applied, the file is left as it is; fix the line by hand):\n")
-        for path, name, keys in held:
-            stdout.write(f"{name} ({', '.join(keys)}) {path.name}\n")
+        stdout.write("Unreadable (a line can't be read or is missing: not applied, the file is left as it is; fix the line by hand):\n")
+        for path, name, problems in held:
+            stdout.write(f"{name} ({render.problem_keys(problems)}) {path.name}\n")
     if pending:
         stdout.write("Drafts (remarks that looked like lessons and were never recorded):\n")
         for fm in pending:

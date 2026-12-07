@@ -170,13 +170,87 @@ class HandEdits(Edge):
         self.assertIn(f.name, ctx)
         self.assertIn("`id`", ctx)
 
-    def test_a_file_with_no_id_line_at_all_is_still_ignored_without_a_word(self):
+    def test_a_file_that_is_not_a_lesson_is_ignored_without_a_word(self):
         d = self.project.store / "lessons"
         d.mkdir(parents=True)
-        (d / "L-0099-no-id.md").write_text('---\nrule: "x"\nscope: [1, \n---\n')
+        (d / "notes.md").write_text('---\nrule: "x"\nscope: [1, \n---\n')  # frontmatter, but not named like a lesson
+        (d / "empty.md").write_text("")
+        (d / "notes.txt").write_text("hello")
         r = Session(self.project).start()
-        self.assertNotIn("L-0099", r.context() or "")
+        self.assertNotIn("notes", r.context() or "")
         self.assertNotIn("systemMessage", r.json())
+
+    # --- #41: a line that is missing, not mistyped ------------------------------------------------------------
+
+    def delete_line(self, key, lesson_id="L-0001"):
+        f = next(f for f in self.project.lesson_files() if f.name.startswith(lesson_id))
+        f.write_text("".join(line for line in f.read_text().splitlines(True) if not line.startswith(key + ":")))
+        return f
+
+    def test_a_deleted_line_that_changes_what_a_lesson_does_holds_it_back(self):
+        for key in ("status", "mode", "rule", "scope"):
+            with self.subTest(key=key):
+                self.project = Project.make(self)
+                self.always_on()
+                f = self.delete_line(key)
+                before = f.read_bytes()
+                r = Session(self.project).start()
+                self.assertNotIn("Always-on rule X.", r.context())
+                self.assertIn(f"the `{key}` line is missing", r.context())
+                self.assertIn("L-0001", r.json()["systemMessage"])
+                self.assertEqual(f.read_bytes(), before, "the file is never rewritten")
+                listed = self.project.nsit("list")
+                self.assertEqual(listed.code, 0, listed)
+                self.assertIn("Unreadable", listed.out)
+                ended = self.project.nsit("end", "L-0001", "--because", "x")
+                self.assertEqual(ended.code, 2, ended)
+                self.assertEqual(f.read_bytes(), before)
+
+    def test_a_deleted_scope_line_does_not_make_a_folder_lesson_always_on(self):
+        self.record(BILLING)
+        self.delete_line("scope")
+        s = self.session()
+        self.assertNotIn("Billing keeps", s.read("src/billing/a.js").out)
+        self.assertNotIn("Billing keeps", Session(self.project).start().context())
+
+    def test_a_scope_of_null_counts_as_missing(self):
+        self.always_on()
+        self.edit_lesson(self.line(self.project.lesson_files()[0], "scope"), "scope: null")
+        r = Session(self.project).start()
+        self.assertNotIn("Always-on rule X.", r.context())
+        self.assertIn("the `scope` line is missing", r.context())
+
+    def test_a_missing_line_is_named_as_missing_and_a_bad_one_as_unreadable(self):
+        self.always_on()
+        self.delete_line("mode")
+        self.edit_lesson('status: "active"', 'status: "active')
+        ctx = Session(self.project).start().context()
+        self.assertIn("the `mode` line is missing", ctx)
+        self.assertIn("the `status` line can't be read", ctx)
+
+    def test_a_deleted_line_that_changes_nothing_leaves_the_lesson_applied(self):
+        for key in ("why", "source", "until", "anchors", "violations", "supersedes"):
+            with self.subTest(key=key):
+                self.project = Project.make(self)
+                self.always_on()
+                self.delete_line(key)
+                r = Session(self.project).start()
+                self.assertEqual(r.code, 0, r)
+                self.assertIn("Always-on rule X.", r.context())
+                self.assertNotIn("systemMessage", r.json())
+                self.assertEqual(self.project.nsit("list").code, 0)
+                self.assertEqual(self.session().bash_ok("true").code, 0)
+
+    def test_a_file_named_like_a_lesson_with_no_id_line_is_named(self):
+        self.always_on()
+        f = self.delete_line("id")
+        before = f.read_bytes()
+        r = Session(self.project).start()
+        self.assertNotIn("Always-on rule X.", r.context())
+        self.assertIn(f.name, r.context())
+        self.assertIn("the `id` line is missing", r.context())
+        self.assertEqual(f.read_bytes(), before)
+        self.assertIn(f.name, self.project.nsit("list").out)
 
     def test_an_unknown_mode_or_status_holds_the_lesson_back(self):
         for key, old, new in (("mode", 'mode: "remind"', 'mode: "strict"'), ("status", 'status: "active"', 'status: "actve"')):

@@ -126,6 +126,17 @@ def parse(text):
     return read(text)[0]
 
 
+UNREADABLE, MISSING = render.UNREADABLE, render.MISSING  # what is wrong with a line: the two kinds of problem
+CHANGES_WHAT_IT_DOES = ("status", "mode", "rule", "scope")  # the plugin always writes these; without one the lesson
+# would be hidden, weakened, applied everywhere or crash a command. Any other missing line changes nothing.
+
+
+def missing(fm):
+    """The keys among CHANGES_WHAT_IT_DOES that `fm` has no line for. A `scope` of null counts as missing: the
+    plugin never writes one. (A key whose line can't be read is not in `fm` either: `read` reports it.)"""
+    return [k for k in CHANGES_WHAT_IT_DOES if k not in fm or (k == "scope" and fm[k] is None)]
+
+
 def mode_rank(fm):
     return MODE_ORDER.get(fm.get("mode"), MODE_ORDER["remind"])
 

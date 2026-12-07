@@ -86,7 +86,7 @@ Said of a lesson or instruction whose anchors (paths it names) no longer exist, 
 _Avoid_: outdated, expired
 
 **Unreadable**:
-Said of a lesson file with a line the plugin cannot read (a malformed value, a `mode` or `status` it does not know, a block-style YAML value, a word where an object belongs). Like a stale lesson it is not applied and comes back by itself, once the line is fixed, but it is worked out on every read and never written into the file: the plugin does not rewrite a file it could not read. Session start and `nsit list` name it and the key.
+Said of a lesson file with a line the plugin cannot read (a malformed value, a `mode` or `status` it does not know, a block-style YAML value, a word where an object belongs), or with a line missing that the plugin always writes and that changes what the lesson does (`status`, `mode`, `rule`, `scope`, and `id` for a file named like a lesson). Like a stale lesson it is not applied and comes back by itself, once the line is fixed, but it is worked out on every read and never written into the file: the plugin does not rewrite a file it could not read. Session start and `nsit list` name it and the key.
 _Avoid_: broken, invalid, corrupt
 
 **Repair**:
