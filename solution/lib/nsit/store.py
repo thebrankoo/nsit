@@ -34,6 +34,10 @@ CRONS = "crons.json"
 NO_SESSION = "no-session"  # the folder of a hook payload without a session id
 SKIPS_KEEP = 200  # the newest lines of .state/skipped.jsonl kept: every session adds to it
 SESSION_IDLE = 24 * 3600  # seconds: a session folder untouched this long belongs to a session that is gone
+# A start that sweeps an idle session first renames its folder to <folder>.sweeping-<seconds>-<pid> (one step that
+# can't half-happen: only one start wins). A claim older than this was left by a crash and may be taken over.
+SWEEP_CLAIM = re.compile(r"^(?P<folder>[^.]+)\.sweeping-(?P<at>\d+)-\d+$")
+SWEEP_CLAIM_STALE = 300  # seconds: far past the 10 s a hook may run
 # What .state/ held at its top before it had one folder per session (#40): swept at session start.
 LEGACY_STATE = ("turn.json", "shown.json", "shown.lock", "stale-reported.json")
 LEGACY_PREFIXES = ("judge-", "crons-")
@@ -113,7 +117,8 @@ class Store:
 
     def _session_dirs(self):
         """The session folders in .state/. (The store holds no symlink here: hooks and the CLI check that first.)"""
-        return [d for d in self.state_dir.iterdir() if d.is_dir()] if self.state_dir.is_dir() else []
+        return [d for d in self.state_dir.iterdir() if d.is_dir() and not SWEEP_CLAIM.match(d.name)] \
+            if self.state_dir.is_dir() else []
 
     def newest_session(self):
         """The id (folder name) of the session whose turn was saved last, or None. For the CLI run where the
@@ -139,6 +144,30 @@ class Store:
             if time.time() - touched >= idle:
                 out.append(d.name)
         return out
+
+    def claim_idle_sessions(self, idle=SESSION_IDLE):
+        """Claim the folders of the other sessions that nothing has touched for `idle` seconds, and the claims
+        an earlier sweep left half-done (older than SWEEP_CLAIM_STALE). A claim renames the folder in one step,
+        so when several starts go for the same session one wins and the others get nothing for it. Returns one
+        Store per claimed folder (its session_dir is the claimed folder), for the caller to keep the remark of
+        and delete."""
+        wanted = [self.state_dir / name for name in self.idle_sessions(idle)]
+        if self.state_dir.is_dir():
+            now = time.time()
+            wanted += [d for d in self.state_dir.iterdir() if d.is_dir() and (m := SWEEP_CLAIM.match(d.name))
+                       and now - int(m["at"]) >= SWEEP_CLAIM_STALE]
+        claimed = []
+        for folder in wanted:
+            base = SWEEP_CLAIM.sub(r"\g<folder>", folder.name)
+            target = self.state_dir / f"{base}.sweeping-{int(time.time())}-{os.getpid()}"
+            try:
+                os.rename(folder, target)
+            except OSError:  # another start claimed it first, or it is gone
+                continue
+            other = Store(self.root)
+            other.session_dir = target
+            claimed.append(other)
+        return claimed
 
     def symlinks(self):
         """The symlinks at `.claude`, `.claude/nsit` or anywhere inside the store, as paths relative to the project,

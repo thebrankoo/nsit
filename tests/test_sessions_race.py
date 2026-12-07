@@ -292,21 +292,45 @@ class SessionsStartingTogether(RaceTest):
         self.assertEqual(len(self.archived()), 1)
         self.assertEqual(len(self.logged("end", "L-0001")), 1, self.project.log())
 
-    @unittest.expectedFailure  # R3: two starts both sweep the idle session, so its remark is drafted twice
-    def test_two_starts_sweep_an_idle_session_once(self):
+    def idle_session(self):
+        """A session that said something flagged, then crashed (no SessionEnd) a day and an hour ago."""
         c = Session(self.project)
         c.start()
-        c.say(REMARK_A)  # then C crashes: no SessionEnd
+        c.say(REMARK_A)
         folder = self.project.store / ".state" / c.id
         day_ago = time.time() - 25 * 3600
         for f in [folder, *folder.iterdir()]:
             os.utime(f, (day_ago, day_ago))
+        return c, folder
+
+    def test_two_starts_sweep_an_idle_session_once(self):
+        c, folder = self.idle_session()
         a, b = Session(self.project), Session(self.project)
         self.forced_hook(a.start, "drafts._next_id", "True", self.hook_run(b.start))
         self.assertFalse(folder.exists())
         drafts = self.project.draft_files()
         self.assertEqual(len(drafts), 1, [d.read_text() for d in drafts])
         self.assertIn(REMARK_A, drafts[0].read_text())
+
+    def test_a_sweep_that_crashed_after_its_claim_is_finished_at_a_later_start_once(self):
+        c, folder = self.idle_session()
+        state = folder.parent
+        claim = state / f"{c.id}.sweeping-{int(time.time()) - 600}-4242"  # a start claimed it, then was killed
+        folder.rename(claim)
+        a, b = Session(self.project), Session(self.project)
+        self.forced_hook(a.start, "drafts._next_id", "True", self.hook_run(b.start))
+        self.assertEqual([d.name for d in state.iterdir() if d.name.startswith(c.id)], [])
+        drafts = self.project.draft_files()
+        self.assertEqual(len(drafts), 1, [d.read_text() for d in drafts])
+        self.assertIn(REMARK_A, drafts[0].read_text())
+
+    def test_a_claim_another_start_made_a_moment_ago_is_left_to_it(self):
+        c, folder = self.idle_session()
+        claim = folder.parent / f"{c.id}.sweeping-{int(time.time())}-4242"  # that start is still working on it
+        folder.rename(claim)
+        Session(self.project).start()
+        self.assertTrue(claim.is_dir())
+        self.assertEqual(self.project.draft_files(), [])
 
 
 class ChangesFromAnotherSession(RaceTest):
