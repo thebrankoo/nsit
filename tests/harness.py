@@ -270,6 +270,12 @@ class Session:
         return self.post_tool("Glob", tool_input, agent_id)
 
 
+def split_listing(out):
+    """`nsit list` output as (the lessons that still apply, the "Ended" section or "")."""
+    head, sep, rest = out.partition("Ended (")
+    return head, sep + rest
+
+
 def lesson(**over):
     """A complete always-on lesson as Claude would send it to `nsit add`."""
     base = {

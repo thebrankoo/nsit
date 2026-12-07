@@ -403,7 +403,7 @@ def _refuse(stderr, e, who="nsit add"):
 
 
 LIST_RULE, LIST_WHERE = 80, 60  # characters of a rule, and of where it applies, on one line of `nsit list`
-LIST_ENDED = 10  # archived lessons listed, newest first; the rest are counted
+LIST_ENDED, LIST_REASON = 10, 60  # archived lessons listed (the rest are counted), and characters of the reason
 
 
 def list_(store, stdout):
@@ -433,13 +433,17 @@ def list_(store, stdout):
             stdout.write(f"{fm['id']} \"{render.clip(fm.get('words') or '', LIST_RULE)}\"\n")
     archived = store.archived()
     if archived:
-        stdout.write("Ended (archived, newest first; never shown to Claude):\n")
-        for _, fm in archived[:LIST_ENDED]:
-            reason = (fm.get("ended") or {}).get("reason") or (
-                f"superseded by {fm['superseded_by']}" if fm.get("superseded_by") else fm.get("status") or "ended")
-            stdout.write(f"{fm['id']} {render.clip(str(fm.get('rule') or ''), LIST_RULE)} "
-                         f"({render.clip(str(reason), LIST_WHERE)})\n")
-        if len(archived) > LIST_ENDED:
+        stdout.write("Ended (archived, newest first; they no longer apply):\n")
+        shown = [fm for _, fm in archived if fm][:LIST_ENDED]
+        for fm in shown:
+            stdout.write(f"{_one_line(fm['id'], 20)} {_one_line(fm.get('rule'), LIST_RULE)} "
+                         f"({_one_line(lessonfmt.ended_reason(fm), LIST_REASON)})\n")
+        if len(archived) > len(shown):
             where = store.archive_dir.relative_to(store.root).as_posix()
-            stdout.write(f"and {len(archived) - LIST_ENDED} more in {where}/\n")
+            stdout.write(f"and {len(archived) - len(shown)} more in {where}/\n")
     return 0
+
+
+def _one_line(value, n):
+    """A value from a lesson file, on one line and cut to n characters, whatever a hand edit put there."""
+    return render.clip(" ".join(str(value or "").split()), n)

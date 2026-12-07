@@ -5,7 +5,7 @@ Claude runs it again with `--supersedes <id>`, `--update <id>` or `--distinct`."
 import json
 import unittest
 
-from harness import PluginTest, Session, lesson
+from harness import PluginTest, Session, lesson, split_listing
 
 INSTALL = {"tasks": ["install", "dependencies"]}
 PNPM = dict(rule="Use pnpm to install packages.", why="npm rewrites the lockfile.", scope=INSTALL,
@@ -76,7 +76,7 @@ class Conflicts(PluginTest):
         ctx = Session(self.project).start().context()
         self.assertIn("Use npm to install packages.", ctx)
         self.assertNotIn("Use pnpm", ctx)
-        listing, _, ended = self.project.nsit("list").out.partition("Ended (")
+        listing, ended = split_listing(self.project.nsit("list").out)
         self.assertIn("L-0002", listing)
         self.assertNotIn("L-0001", listing)
         self.assertIn("L-0001 Use pnpm to install packages. (superseded by L-0002)", ended)  # listed as ended (#32)

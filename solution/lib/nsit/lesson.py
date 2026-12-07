@@ -149,6 +149,23 @@ def is_failure(fm):
     return (fm.get("source") or {}).get("by") == "failure"
 
 
+def ended_time(fm):
+    """When an archived lesson ended, as the ISO text the plugin writes ("" if not known), to sort by."""
+    ended = fm.get("ended") if isinstance(fm.get("ended"), dict) else {}
+    return str(ended.get("time") or "")
+
+
+def ended_reason(fm):
+    """Why an archived lesson ended. The plugin always writes `ended.reason` (a superseded lesson's is "superseded
+    by L-…"); the fallbacks are for an archive file edited by hand, whose `ended` may be missing or not an object."""
+    ended = fm.get("ended") if isinstance(fm.get("ended"), dict) else {}
+    if ended.get("reason"):
+        return str(ended["reason"])
+    if fm.get("superseded_by"):
+        return f"superseded by {fm['superseded_by']}"
+    return str(fm.get("status") or "ended")
+
+
 def is_always_on(fm):
     """No path or task scope. A lesson learned from a failed command (its source, or the evidence it carries)
     and scoped to commands is not: it comes up where that command fails, not in the always-on digest."""

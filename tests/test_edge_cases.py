@@ -558,8 +558,7 @@ class Listing(Edge):
     the archive last, newest first, one short line each with the reason, at most LIST_ENDED then a count."""
 
     def ended_section(self, out):
-        head, sep, rest = out.partition("Ended (")
-        return sep + rest if sep else ""
+        return harness.split_listing(out)[1]
 
     def end(self, lesson_id, reason, when):
         r = self.project.nsit("end", lesson_id, "--because", reason, env={"NSIT_NOW": when})
@@ -614,6 +613,33 @@ class Listing(Edge):
         self.assertNotIn("Ended", before)
         (self.project.store / "lessons" / "archive").mkdir(exist_ok=True)
         self.assertEqual(self.project.nsit("list").out, before)
+
+    def test_a_hand_edited_archive_file_does_not_break_the_listing(self):
+        self.record(lesson(rule="A rule that ended.", scope={"always": True}))
+        self.end("L-0001", "done", "2026-12-01T10:00:00Z")
+        (f,) = (self.project.store / "lessons" / "archive").glob("*.md")
+        text = f.read_text()
+        ended = next(line for line in text.splitlines() if line.startswith("ended:"))
+        f.write_text(text.replace(ended, 'ended: "done by hand"')
+                     .replace('rule: "A rule that ended."', 'rule: "A rule\\nthat ended."'))
+        r = self.project.nsit("list")
+        self.assertEqual((r.code, r.err), (0, ""), r)
+        self.assertIn("L-0001 A rule that ended. (", self.ended_section(r.out))
+
+    def test_an_archive_file_that_cannot_be_read_is_still_counted(self):
+        self.record(lesson(rule="A rule that ended.", scope={"always": True}))
+        self.end("L-0001", "done", "2026-12-01T10:00:00Z")
+        archive = self.project.store / "lessons" / "archive"
+        (src,) = archive.glob("*.md")
+        text = src.read_text()
+        for n in range(2, 12):  # 11 readable in all
+            (archive / f"L-{n:04d}-copy.md").write_text(text.replace('"L-0001"', f'"L-{n:04d}"'))
+        broken = archive / "L-0012-broken.md"
+        broken.write_text(text.replace('"L-0001"', '"L-0012"'))
+        broken.chmod(0)
+        self.addCleanup(broken.chmod, 0o644)
+        lines = self.ended_section(self.project.nsit("list").out).splitlines()
+        self.assertEqual(lines[-1], "and 2 more in .claude/nsit/lessons/archive/")
 
     def test_a_long_rule_or_reason_still_makes_one_short_line(self):
         self.record(lesson(rule="Keep this rule " + "very " * 50 + "long.", scope={"always": True}))
