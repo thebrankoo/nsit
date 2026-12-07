@@ -228,6 +228,16 @@ class DeletedAnchors(StaleTest):
         self.assertIn('status: "active"', self.keeps())
         self.assertNotIn("stale", ctx.lower())
 
+    def test_a_lesson_scoped_to_a_bracketed_folder_is_not_stale_while_the_folder_exists(self):
+        """#39: `app/[id]/**` is checked from `app`, the folder before the first wildcard."""
+        self.write("app/[id]/page.tsx", "export default function Page() {}\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "a route")
+        self.record(lesson(rule="Route pages fetch on the server.", scope={"paths": ["app/[id]/**"]}))
+        ctx = Session(self.project).start().context()
+        self.assertIn('status: "active"', self.keeps())
+        self.assertNotIn("stale", (ctx or "").lower())
+
     def test_a_lesson_with_no_paths_is_never_stale(self):
         self.record(lesson())
         ctx = Session(self.project).start().context()
