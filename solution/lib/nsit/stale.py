@@ -27,7 +27,7 @@ from pathlib import Path
 from . import redact
 from . import scope as scopes
 from .lesson import is_inside
-from .store import now
+from .store import _write_atomic, now
 
 MOVES = re.compile(r"(?:mv|git\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+(?:[^\s-]\S*\s+)?)*mv)\b")
 RENAMES_LOOKED_AT = 3000      # commits of history searched for renames
@@ -331,7 +331,5 @@ def unreported(store, findings):
     fresh = [item for key, item in keyed.items() if key not in done]
     if fresh:
         store.ensure_session()
-        tmp = f.with_name(f.name + ".tmp")
-        tmp.write_text(json.dumps(sorted(done | set(keyed))), encoding="utf-8")
-        os.replace(tmp, f)
+        _write_atomic(f, json.dumps(sorted(done | set(keyed))))
     return fresh

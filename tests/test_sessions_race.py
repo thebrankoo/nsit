@@ -301,7 +301,6 @@ class KilledMidWrite(RaceTest):
     """R6. Claude Code cancels a hook at its timeout, the person hits Ctrl-C on `nsit add`, or quits during a
     session start. A kill must never leave a torn file, nor junk in the committed folder."""
 
-    @unittest.expectedFailure  # R6: the temp file sits next to the lesson, in the committed lessons/ folder
     def test_a_kill_before_the_lesson_is_moved_into_place_leaves_no_temp_file(self):
         s = Session(self.project)
         s.start()
@@ -313,6 +312,35 @@ class KilledMidWrite(RaceTest):
         Session(self.project).start()
         left = [p for p in self.project.store.rglob("*.tmp") if ".state" not in p.parts]
         self.assertEqual(left, [])
+
+    def test_two_writes_of_one_file_at_once_never_share_a_temp_file(self):
+        import threading
+        sys.path.insert(0, str(PLUGIN / "lib"))
+        from nsit import store as store_module
+        target = self.project.root / "target.txt"
+        seen, both_written = [], threading.Barrier(2, timeout=10)
+        real = os.replace
+
+        def replace(src, dst, *a, **k):
+            seen.append(str(src))
+            both_written.wait()  # both temp files exist before either is moved into place
+            return real(src, dst, *a, **k)
+
+        def write(text):
+            store_module._write_atomic(target, text)
+
+        os.replace = replace
+        try:
+            threads = [threading.Thread(target=write, args=(t,)) for t in ("one", "two")]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=15)
+        finally:
+            os.replace = real
+        self.assertEqual(len(set(seen)), 2, seen)
+        self.assertIn(target.read_text(), ("one", "two"))
+        self.assertEqual(list(self.project.root.glob("*.tmp")), [])
 
     def test_kills_at_random_moments_leave_every_lesson_and_log_line_readable(self):
         s = Session(self.project)
