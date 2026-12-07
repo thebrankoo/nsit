@@ -15,11 +15,11 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from nsit import hooks, lesson
 count = [0]
-real = lesson.parse
+real = lesson.read  # lesson.parse is a thin wrapper around it, so both are counted
 def counting(text):
     count[0] += 1
     return real(text)
-lesson.parse = counting
+lesson.read = counting
 hooks.main(sys.stdin, sys.stdout)
 sys.stderr.write("PARSES=%d" % count[0])
 """

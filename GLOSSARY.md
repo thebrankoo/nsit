@@ -85,6 +85,10 @@ _Avoid_: expiry, TTL
 Said of a lesson or instruction whose anchors (paths it names) no longer exist, with no rename in git's history to follow. A stale lesson is not applied; it comes back by itself when its paths do.
 _Avoid_: outdated, expired
 
+**Unreadable**:
+Said of a lesson file with a line the plugin cannot read (a malformed value, a `mode` or `status` it does not know, a block-style YAML value, a word where an object belongs). Like a stale lesson it is not applied and comes back by itself, once the line is fixed, but it is worked out on every read and never written into the file: the plugin does not rewrite a file it could not read. Session start and `nsit list` name it and the key.
+_Avoid_: broken, invalid, corrupt
+
 **Repair**:
 Rewriting a lesson's anchors, scope and the paths in its rule and why to where git shows they moved (a rename, committed or not). Logged. A `CLAUDE.md` or `.claude/rules/` line that names a moved path is reported with its new location, not repaired.
 _Avoid_: migrate, fix-up

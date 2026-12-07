@@ -96,6 +96,9 @@ def session_start(payload, store):
                  + ". Tell the person to remove the secret from the lesson file by hand.")
     if ended:
         text += "\n" + render.ended_report(ended)
+    held_back = [(name, keys) for _, name, keys in store.unreadable()]
+    if held_back:
+        text += "\n" + render.unreadable_report(held_back)
     found = _stale_report(store)
     if found:
         text += "\n" + found
@@ -103,8 +106,13 @@ def session_start(payload, store):
     if pending:
         text += "\n" + render.drafts_digest(pending)
     out = _context("SessionStart", text)
+    warnings = []
+    if held_back:
+        warnings.append(render.unreadable_warning(held_back))
     if len(always_on) > ALWAYS_ON_WARN:
-        out["systemMessage"] = render.always_on_warning(len(always_on))
+        warnings.append(render.always_on_warning(len(always_on)))
+    if warnings:
+        out["systemMessage"] = "\n".join(warnings)
     return out
 
 

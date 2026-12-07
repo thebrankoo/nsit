@@ -62,24 +62,68 @@ def dump(fm):
     return "\n".join(lines) + "\n\n" + render.body(fm)
 
 
-def parse(text):
-    """Frontmatter of a lesson file as a dict. Raises ValueError if there is none."""
+MODES = set(MODE_ORDER)
+STATUSES = {"active", "stale", "ended", "superseded"}
+LOWERCASED = ("mode", "status")  # a person may write them in capitals
+OBJECT_KEYS = ("scope", "source", "until", "evidence", "ended", "stale")  # an object, or null: never a word or a list
+
+
+class Unreadable(ValueError):
+    """A value that looks like JSON (it starts with `[`, `{` or a quote) but is not."""
+
+
+def _value(raw):
+    """One value of a frontmatter line: JSON if it is JSON, else the plain YAML string it is (`mode: gate`). A
+    value that starts like JSON but is not (a trailing comma, a missing quote) is not guessed at."""
+    raw = raw.strip()
+    try:
+        return json.loads(raw)
+    except ValueError:
+        if raw[:1] in ('[', '{', '"'):
+            raise Unreadable(raw) from None
+        return raw
+
+
+def read(text):
+    """(frontmatter, unreadable) of a lesson file: the frontmatter as a dict, and the keys it holds a line for that
+    the plugin cannot read, in file order. A line that can't be read is left out of the dict, never guessed at.
+    `mode` and `status` are lowercased; a `mode` or `status` that is not one the plugin knows, and a `scope`
+    (or other object) that is a word or a list, count as unreadable. Raises ValueError if there is no frontmatter."""
     # Not splitlines(): it also cuts at U+2028, U+2029 and U+0085, which can sit inside a field. A "\r" is stripped below.
     lines = text.split("\n")
     if lines[0].strip() != "---":
         raise ValueError("no frontmatter")
-    fm = {}
+    fm, bad, last = {}, [], None
     for line in lines[1:]:
         if line.strip() == "---":
-            return fm
+            for k in LOWERCASED:
+                if isinstance(fm.get(k), str):
+                    fm[k] = fm[k].lower()
+            for k, ok in (("mode", MODES), ("status", STATUSES)):
+                if k in fm and fm[k] not in ok:
+                    bad.append(k)
+            bad += [k for k in OBJECT_KEYS if fm.get(k) is not None and not isinstance(fm[k], dict)]
+            return fm, list(dict.fromkeys(bad))
+        if line[:1] in (" ", "\t", "-") and line.strip():  # YAML block style: the value of the line above
+            if last is not None:
+                fm.pop(last, None)
+                bad.append(last)
+            continue
         key, sep, value = line.partition(":")
-        if not sep:
+        if not sep or key.lstrip().startswith("#"):
             continue
+        last = key.strip()
         try:
-            fm[key.strip()] = json.loads(value.strip())
-        except ValueError:
-            continue
+            fm[last] = _value(value)
+        except Unreadable:
+            fm.pop(last, None)
+            bad.append(last)
     raise ValueError("unterminated frontmatter")
+
+
+def parse(text):
+    """Frontmatter of a lesson file as a dict. Raises ValueError if there is none."""
+    return read(text)[0]
 
 
 def mode_rank(fm):

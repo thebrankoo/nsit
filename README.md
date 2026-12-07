@@ -40,6 +40,12 @@ Everything is in the project, under `.claude/nsit/`. Nothing is written to your 
 | `.claude/nsit/.state/` | Session scratch (the current turn, what was already shown, judge verdicts, the skip record `skipped.jsonl`, and `crons-*.json`, SHA-256 hashes of each session's scheduled prompts); cleared at every session start, except that the hashes survive compaction | gitignored |
 | `.claude/nsit/.gitignore` | Created by the plugin to keep the gitignored items above out of git | committed |
 
+### Editing a lesson by hand
+
+A lesson file is yours to edit. The frontmatter is one `key: value` per line; a value is JSON (`mode: "gate"`, `scope: {"paths": ["src/billing/**"]}`) or, for a word, plain (`mode: gate`, `status: active`). `mode` and `status` are not case-sensitive. The plugin rewrites the body from the frontmatter, so edit the frontmatter, not the body.
+
+If a line cannot be read (a trailing comma in a list, a missing quote, a `mode` that is not `remind`, `gate` or `block`, a value written over several lines), the lesson is **not applied** at all, rather than applied on a guess: it would otherwise lose its scope and apply everywhere. Session start tells you and Claude which lesson and which line, `nsit list` shows it under "Unreadable", and the plugin never rewrites that file, so your edit stays as you wrote it. Fix the line and the lesson applies again by itself. `nsit end` refuses to end it until then.
+
 The plugin edits `CLAUDE.md` or `.claude/rules/` only to fix an existing line in place, through Claude's own Edit tool, so you approve each edit. It never adds a lesson to them. Secrets (keys, tokens, passwords) are redacted before anything is written, and nothing is copied from conversation transcripts.
 
 ## Only what you type teaches
