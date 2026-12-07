@@ -152,8 +152,7 @@ def _sweep(store):
         drafts.flush(store.legacy())
         for f in old:
             f.unlink(missing_ok=True)
-    for session in store.idle_sessions():
-        other = store.for_session(session)
+    for other in store.claim_idle_sessions():  # claimed first: when starts come together, one sweeps each folder
         drafts.flush(other)
         other.delete_session()
 
