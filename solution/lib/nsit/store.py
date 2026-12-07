@@ -272,13 +272,18 @@ class Store:
     def end_lesson(self, path, fm, reason, how):
         """Move a lesson to the archive, marked ended with the reason and who ended it ("condition": the plugin
         saw it met; "claude" or "person": `nsit end`, run by Claude or in the person's own terminal). The reason is redacted. Returns the archived lesson, or None if the
-        file was already gone (a parallel hook ended it first). Raises redact.SecretRefused, leaving the lesson."""
+        file was already gone (a parallel hook ended it first). Raises redact.SecretRefused, or OSError if it can't be
+        moved, leaving the lesson."""
         if not path.exists():
             return None
         ended = {**fm, "status": "ended", "ended": {"reason": " ".join(reason.split()), "by": how, "time": now()}}
         self.archive_dir.mkdir(parents=True, exist_ok=True)
         dest, ended = self.write_lesson(ended, self.archive_dir / path.name)
-        path.unlink(missing_ok=True)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            dest.unlink(missing_ok=True)  # not moved: the lesson stays active, not in both places
+            raise
         self.append_log({"action": "end", "id": fm["id"], "by": how, "reason": ended["ended"]["reason"]})
         return ended
 
@@ -309,19 +314,28 @@ class Store:
 
     def scrub(self, path, fm):
         """A lesson read from disk, made safe to show: secrets redacted in the file (and logged) and the
-        cleaned frontmatter returned. Raises redact.SecretRefused if a field that can't be redacted holds one."""
+        cleaned frontmatter returned. Raises redact.SecretRefused if a field that can't be redacted holds one. A
+        file that can't be written is left as it is (see log_skipped_write); the cleaned lesson is returned anyway."""
         cleaned = redact.clean(fm, free=lessonfmt.FREE_TEXT)
         if cleaned != fm:
-            self.write_lesson(cleaned, path)
-            self.append_log({"action": "redact", "id": fm.get("id")})
+            try:
+                self.write_lesson(cleaned, path)
+                self.append_log({"action": "redact", "id": fm.get("id")})
+            except OSError as e:  # shown cleaned all the same; the file keeps the secret until it can be written
+                self.log_skipped_write(fm.get("id"), "redact", e)
         return cleaned
 
     def rerender(self, path, fm):
-        """Regenerate a lesson's body from its frontmatter if it drifted, and log that. True if rewritten."""
-        if path.read_text(encoding="utf-8") == lessonfmt.dump(fm):
+        """Regenerate a lesson's body from its frontmatter if it drifted, and log that. True if rewritten. A file
+        that can't be written is left as it is (see log_skipped_write): the lesson still applies as read."""
+        try:
+            if path.read_text(encoding="utf-8") == lessonfmt.dump(fm):
+                return False
+            self.write_lesson(fm, path)
+            self.append_log({"action": "render", "id": fm["id"]})
+        except OSError as e:
+            self.log_skipped_write(fm.get("id"), "render", e)
             return False
-        self.write_lesson(fm, path)
-        self.append_log({"action": "render", "id": fm["id"]})
         return True
 
     def record_violation(self, lesson_id, how, what):
@@ -329,7 +343,8 @@ class Store:
         block mode and reaches ESCALATE_AFTER violations moves up to block (gate if the plugin can't check it),
         and that is logged. Read and written under a lock: hooks of parallel tool calls run at the same time.
         `how` is "edit", "command" or "correction", `what` the path, command or words. Returns
-        (lesson now, mode before), or None if there is nothing to count (ended, gone, or unsafe to write)."""
+        (lesson now, mode before), or None if there is nothing to count (ended, gone, or unsafe to write). A file
+        that can't be written is left as it is (see log_skipped_write): the lesson comes back as read, not moved up."""
         self.ensure()
         with _locked(self.state_dir / "lessons.lock"):
             found = next(((p, fm) for p, fm in self.lessons() if fm.get("id") == lesson_id), None)
@@ -348,12 +363,28 @@ class Store:
                 seen = _clip(redact.redact(what), 120)  # redact before cutting, so a secret keeps its shape
             except redact.SecretRefused:
                 return None
+            except OSError as e:  # not counted and not moved up, but still reported: the lesson applies as read
+                self.log_skipped_write(lesson_id, "violation", e)
+                try:
+                    return redact.clean({**found[1], "violations": count}, free=lessonfmt.FREE_TEXT), before
+                except redact.SecretRefused:
+                    return None
             self.append_log({"action": "violation", "id": lesson_id, "how": how, "what": seen,
                              "violations": count})
             if fm["mode"] != before:
                 self.append_log({"action": "escalate", "id": lesson_id, "from": before, "to": fm["mode"],
                                  "violations": count})
         return fm, before
+
+    def log_skipped_write(self, lesson_id, step, error):
+        """Log that a write to one lesson failed (`step`: what the write was for) and was skipped. A hook leaves
+        that lesson as it was and goes on with the others, so one file that can't be written hides nothing else.
+        Best effort: a log that can't be written either is let go."""
+        try:
+            self.append_log({"action": "write-skipped", "id": lesson_id, "step": step,
+                             "error": getattr(error, "strerror", None) or type(error).__name__})
+        except (OSError, redact.SecretRefused):
+            pass
 
     def append_log(self, entry):
         self.ensure()
@@ -398,5 +429,9 @@ def _slug(text, n=6, max_len=48):
 
 def _write_atomic(path, text):
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)  # best effort: no half-written file left next to the real one
+        raise
