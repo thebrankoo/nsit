@@ -16,7 +16,7 @@ import re
 from . import judge
 from . import lesson as lessonfmt
 from . import redact
-from .store import now
+from .store import _write_atomic, now
 
 DIR = "drafts"
 ID = re.compile(r"D-\d{4,}$")
@@ -107,9 +107,7 @@ def _write(store, fm):
     fm = redact.clean(fm, free={"words"})
     text = dump(fm)
     redact.guard(text, f"{fm['id']}.md")
-    tmp = folder(store) / f"{fm['id']}.md.tmp"
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(folder(store) / f"{fm['id']}.md")
+    _write_atomic(folder(store) / f"{fm['id']}.md", text)
 
 
 def dump(fm):

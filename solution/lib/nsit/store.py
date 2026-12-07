@@ -18,6 +18,7 @@
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import time
@@ -421,7 +422,7 @@ class Store:
         path = path or self.lessons_dir / f"{fm['id']}-{_slug(fm['rule'])}.md"
         text = lessonfmt.dump(fm)
         redact.guard(text, path.name)
-        _write_atomic(path, text)
+        _write_atomic(path, text, tmp_dir=self.state_dir)
         return path, fm
 
     def scrub(self, path, fm):
@@ -552,11 +553,15 @@ def _slug(text, n=6, max_len=48):
     return "-".join(words[:n])[:max_len].strip("-") or "lesson"
 
 
-def _write_atomic(path, text):
-    tmp = path.with_name(path.name + ".tmp")
+def _write_atomic(path, text, tmp_dir=None):
+    """Write `text` to `path` so a reader sees the old file or the new one, never half of it. The temporary file
+    has a name of its own (two writes of one file at once never share it) and sits in `tmp_dir`, or next to the
+    file. A write that is killed before the move leaves the temporary file there, so a file in a committed
+    folder passes `tmp_dir` as the gitignored `.state/`."""
+    tmp = (tmp_dir or path.parent) / f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
     try:
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
     except OSError:
-        tmp.unlink(missing_ok=True)  # best effort: no half-written file left next to the real one
+        tmp.unlink(missing_ok=True)  # best effort: no half-written file left behind
         raise
