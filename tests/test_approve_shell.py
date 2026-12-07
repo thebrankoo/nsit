@@ -43,16 +43,21 @@ def corpus():
     yield from (
         "nsit list\r", "nsit list\r\ntouch PWNED", "nsit add <<'EOF'\r\n{}\r\nEOF\r\ntouch PWNED",
         "nsit add <<'EOF'\n{}\nEOF\r\ntouch PWNED", "nsit add <<'EOF'\n{}\nEOF \ntouch PWNED",
-        "nsit add <<-'EOF'\n{}\n\tEOF\ntouch PWNED", "nsit list", "nsit list ;touch PWNED",
-        "nsit list touch PWNED", "nsit list\x0btouch PWNED", "nsit list\x0ctouch PWNED",
+        "nsit add <<-'EOF'\n{}\n\tEOF\ntouch PWNED", "nsit\u00a0list", "nsit list\u00a0;touch PWNED",
+        "nsit list\u2028touch PWNED", "nsit list\x0btouch PWNED", "nsit list\x0ctouch PWNED",
+        "nsit add <<'EOF'\n{}\nEOF\r", "nsit add <<'EOF'\n{}\nEOF  ", "nsit add <<'EOF'\n{}\nEOF\n",
+        " nsit list", "\tnsit list", "\nnsit list",
     )
+    # Characters Python counts as space round a word but the shell reads as part of it
+    for odd in ("\u00a0", "\u2003", "\u2028", "\x0b", "\x0c", "\r", "\x1c", "\x1f", "\x85"):
+        yield from (f"{odd}nsit list", f"nsit list{odd}", f"nsit{odd} list", f"nsit add <<'EOF'\n{{}}\nEOF{odd}")
 
 
-def approved(commands):
+def approved(commands, lib=PLUGIN / "lib"):
     """The commands the plugin's approver accepts, asked in one process."""
     code = ("import json, sys; sys.path.insert(0, sys.argv[1]); from nsit.approve import is_exact_nsit; "
             "print(json.dumps([c for c in json.load(sys.stdin) if is_exact_nsit(c)]))")
-    r = subprocess.run([sys.executable, "-I", "-c", code, str(PLUGIN / "lib")], input=json.dumps(commands),
+    r = subprocess.run([sys.executable, "-I", "-c", code, str(lib)], input=json.dumps(commands),
                        capture_output=True, text=True, check=True)
     return json.loads(r.stdout)
 
@@ -80,6 +85,18 @@ class ApprovedMeansOneNsitCall(unittest.TestCase):
     def test_a_nul_byte_is_never_approved(self):
         self.assertEqual(approved(["nsit list\x00;touch PWNED", "nsit\x00 list"]), [])
 
+    def test_the_heredoc_ends_on_its_delimiter_alone(self):
+        # The shell ends the heredoc only on a line that is exactly the delimiter
+        self.assertEqual(approved(["nsit add <<'EOF'\n{}\nEOF\r", "nsit add <<'EOF'\n{}\nEOF  ",
+                                   "nsit add <<'EOF'\n{}\nEOF\t"]), [])
+
+    def test_a_cli_path_the_shell_would_split_is_approved_only_in_quotes(self):
+        home = self.tmp / "plug;in$x"
+        shutil.copytree(PLUGIN / "lib", home / "lib")
+        cli = os.path.realpath(home / "bin" / "nsit")
+        self.assertEqual(approved([f"{cli} list", f"'{cli}' list", f'"{cli}" list'], lib=home / "lib"),
+                         [f"'{cli}' list"])
+
     def run_in(self, shell):
         argv = {"bash": ["--noprofile", "--norc", "-c"], "zsh": ["-f", "-c"]}[shell]
         for cmd in self.commands:
@@ -88,7 +105,7 @@ class ApprovedMeansOneNsitCall(unittest.TestCase):
                 # the stub stands in for the plugin's own CLI path too
                 r = subprocess.run(["/usr/bin/env", "-i", f"PATH={self.bin}", shutil.which(shell), *argv,
                                     cmd.replace(str(CLI), str(self.stub))],
-                                   cwd=self.work, capture_output=True, text=True, timeout=10)
+                                   cwd=self.work, capture_output=True, text=True, errors="replace", timeout=10)
                 calls = self.log.read_text().count("call") if self.log.exists() else 0
                 self.assertEqual((calls, r.returncode, r.stdout, r.stderr, os.listdir(self.work)), (1, 0, "", "", []))
 

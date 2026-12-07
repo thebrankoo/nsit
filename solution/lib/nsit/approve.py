@@ -27,13 +27,16 @@ _HEAD = re.compile(
     r"(?: *<< *'(?P<delim>[A-Za-z_][A-Za-z0-9_]*)')?"
     r" *$"
 )
+_PLAIN_PATH = re.compile(r"[\w./@+-]+", re.ASCII)
 OWN_CLI = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "bin", "nsit"))
 
 
 def is_exact_nsit(command):
     if not isinstance(command, str):
         return False
-    command = command.strip()
+    # Only what the shell itself skips: Python's strip() would also drop NBSP, \v, \x1c and the like, which
+    # the shell keeps as part of the program word.
+    command = command.lstrip(" \t\n").rstrip("\n")
     head, newline, rest = command.partition("\n")
     m = _HEAD.match(head)
     if not m or m.group("sub") not in SUBCOMMANDS or not _is_nsit(m.group("prog")):
@@ -42,7 +45,7 @@ def is_exact_nsit(command):
     if not delim:
         return not newline  # a single line, nothing after it
     lines = rest.split("\n")
-    if not lines or lines[-1].rstrip() != delim:
+    if lines[-1] != delim:  # the shell ends a heredoc only on a line that is exactly the delimiter
         return False
     # the delimiter must not end the heredoc early, leaving more commands after it
     return all(line.strip() != delim for line in lines[:-1])
@@ -50,7 +53,8 @@ def is_exact_nsit(command):
 
 def _is_nsit(prog):
     """`nsit` or this plugin's own CLI path, bare or in one matching pair of quotes. Exact: no path resolving,
-    so no symlink or `..` stands in for it, and no quote character the shell would read differently."""
+    so no symlink or `..` stands in for it, and no quote character the shell would read differently. The bare
+    path counts only if the shell would not split or expand it (an install folder named with `;` or `$`)."""
     if len(prog) >= 2 and prog[0] == prog[-1] and prog[0] in "'\"":
-        prog = prog[1:-1]
-    return prog in ("nsit", OWN_CLI)
+        return prog[1:-1] in ("nsit", OWN_CLI)
+    return prog == "nsit" or (prog == OWN_CLI and _PLAIN_PATH.fullmatch(prog) is not None)

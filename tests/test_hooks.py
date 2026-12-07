@@ -96,7 +96,7 @@ class AutoApprove(PluginTest):
                     self.assertIsNone(self.decision(cmd))
 
     def test_odd_quoting_line_ends_and_spaces_are_left_to_the_person(self):
-        for cmd in ("$'nsit' list", "n\\sit list", "\\nsit list", "nsit list", "nsit list ;touch PWNED",
+        for cmd in ("$'nsit' list", "n\\sit list", "\\nsit list", "nsit\u00a0list", "nsit list\u00a0;touch PWNED",
                     "nsit list\r\ntouch PWNED", "nsit add <<'EOF'\r\n{}\r\nEOF\r\ntouch PWNED",
                     "nsit add <<'EOF'\n{}\nEOF\r\ntouch PWNED", "nsit add <<-'EOF'\n{}\n\tEOF\ntouch PWNED",
                     "nsit list\x00;touch PWNED"):

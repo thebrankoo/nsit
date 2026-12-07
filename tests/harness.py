@@ -5,7 +5,8 @@
   the ones the prototype logged from Claude Code 2.1.319.
 
 Tests look only at what a user or grader could see: hook stdout, exit codes, messages, and files under
-`.claude/nsit/`. Nothing here imports the plugin's internals.
+`.claude/nsit/`. Nothing here imports the plugin's internals. A few tests do import one, in a subprocess of
+their own (test_approve_shell, test_lessons_read_once, test_end_conditions).
 """
 import json
 import os
