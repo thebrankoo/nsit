@@ -4,7 +4,8 @@ Path scopes are globs relative to the project folder (`src/billing/**`, `src/*/f
   - `*` and `?` stay inside one folder, `**` crosses folders, `{a,b}` and `[abc]` work;
   - a `[...]` group of two or more characters also matches its own text, so `app/[id]/**` covers the folder
     named `[id]` (Next.js, SvelteKit routes) as well as `app/i/` and `app/d/`; a one-character group (`[a]`, or
-    the escape `[[]`) and a negated one (`[!a]`, `[^a]`) are only a class;
+    the escape `[[]`) and a negated one (`[!a]`, `[^a]`) are only a class; `app/[id]` with no `/**` covers
+    everything inside, like any plain folder name;
   - a name with no slash (`package.json`, `migrations`, `*.sql`) matches in any folder, and `/package.json` (or
     `./package.json`) is only the root one; a slash in the middle (`src/billing`) ties a pattern to the root too;
   - a plain folder name (`src/billing`, `src/billing/`) covers everything inside it.
@@ -86,8 +87,11 @@ def _compile(raw):
                 i += 1
             else:
                 body = pattern[i + 1:j]
-                negated = body[0] in "!^"
-                cls = "[" + ("^" + body[1:] if negated else body).replace("\\", r"\\") + "]"
+                negated = len(body) > 1 and body[0] in "!^"
+                inner = (body[1:] if negated else body).replace("\\", r"\\").replace("[", r"\[")  # `[[...x]]`
+                if not negated and inner.startswith("^"):
+                    inner = "\\" + inner
+                cls = "[" + ("^" if negated else "") + inner + "]"
                 if negated or len(body) == 1:
                     out.append(cls)
                 else:  # `[id]` is also a folder name (Next.js, SvelteKit routes): the class or the text itself
@@ -109,6 +113,9 @@ def _compile(raw):
             i += 1
     if braces:
         return None
+    last = pattern.rsplit("/", 1)[-1]
+    if not any(c in last for c in "*?{"):  # only `[...]` in the last name: `app/[id]` is a folder too
+        out.append(r"(?:/.*)?")
     try:
         return re.compile(anywhere + "".join(out) + r"\Z", re.S)
     except re.error:

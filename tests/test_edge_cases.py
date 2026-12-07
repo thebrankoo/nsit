@@ -488,11 +488,22 @@ class Paths(Edge):
         self.assertFalse(Session(self.project).read("data/[!a]/x.csv").out)
 
     def test_a_folder_named_in_brackets_does_not_match_a_one_letter_folder(self):
-        # today `app/[id]/**` matches app/i/ and app/d/: wrong, and pinned here so a fix does not make it worse
+        # `app/[id]/**` also matches app/i/ and app/d/ (#39 decision); the escaped form matches only the route
         self.record(lesson(rule="A rule for the [id] route.", scope={"paths": ["app/[[]id[]]/**"]}))
         s = self.session()
-        self.assertTrue(s.read("app/[id]/page.tsx").out)  # escaping the brackets the fnmatch way works today
+        self.assertTrue(s.read("app/[id]/page.tsx").out)
         self.assertFalse(Session(self.project).read("app/i/page.tsx").out)
+
+    def test_an_optional_catch_all_route_folder_is_matched_literally(self):
+        self.assertTrue(self.shown_for("app/[[...slug]]/**", "app/[[...slug]]/page.tsx"))
+
+    def test_a_plain_bracketed_folder_covers_everything_inside(self):
+        self.assertTrue(self.shown_for("app/[id]", "app/[id]/page.tsx"))
+
+    def test_a_one_character_group_does_not_match_its_own_text(self):
+        self.record(lesson(rule="A rule for folder a.", scope={"paths": ["data/[a]/**"]}))
+        self.assertTrue(self.session().read("data/a/x.csv").out)
+        self.assertFalse(Session(self.project).read("data/[a]/x.csv").out)
 
     def test_a_relative_path_from_a_subfolder(self):
         self.record(BILLING)
