@@ -55,6 +55,7 @@ INJECT_MAX = 5  # lessons in one injection
 _HEADS = {
     "paths": "[nsit] Lessons for the files you are working with. Apply them to the changes you make:",
     "tasks": "[nsit] Lessons for this task. Follow them:",
+    "always": "[nsit] Always-on lessons for this project, new or changed since you were told. Follow them:",
 }
 
 

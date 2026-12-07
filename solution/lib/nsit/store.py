@@ -300,18 +300,8 @@ class Store:
         is read and written under a lock, so one lesson is shown once."""
         if not ranked:
             return []
-        self.ensure_session()
-        key = agent or "main"
-        with _locked(self.session_dir / "shown.lock"):
-            try:
-                record = json.loads((self.session_dir / "shown.json").read_text())
-            except (OSError, ValueError):
-                record = {}
-            if not isinstance(record, dict):
-                record = {}
-            before = record.get(key) if isinstance(record.get(key), dict) else {}  # an older list of ids counts as empty
-            seen = dict(before)
-            out = []
+        out = []
+        with self._shown(agent) as seen:
             for path, fm in ranked:
                 if len(out) >= limit:
                     break
@@ -323,10 +313,34 @@ class Store:
                     out.append(self.scrub(path, fm))
                 except redact.SecretRefused:
                     continue
+        return out
+
+    def mark_shown(self, agent, lessons):
+        """Record that `agent` was told `lessons` (frontmatters) by some other means: the always-on digest at
+        session start. A later show_once leaves them out until they change."""
+        if lessons:
+            with self._shown(agent) as seen:
+                seen.update({fm.get("id"): _fingerprint(fm) for fm in lessons})
+
+    @contextmanager
+    def _shown(self, agent):
+        """Under the session's shown lock: the {lesson id: fingerprint} that `agent` was shown, for the caller
+        to read and change in place. What it leaves is written back."""
+        self.ensure_session()
+        key = agent or "main"
+        with _locked(self.session_dir / "shown.lock"):
+            try:
+                record = json.loads((self.session_dir / "shown.json").read_text())
+            except (OSError, ValueError):
+                record = {}
+            if not isinstance(record, dict):
+                record = {}
+            before = record.get(key) if isinstance(record.get(key), dict) else {}  # an older list of ids counts as empty
+            seen = dict(before)
+            yield seen
             if seen != before:
                 record[key] = seen
                 _write_atomic(self.session_dir / "shown.json", json.dumps(record))
-        return out
 
     # --- lessons --------------------------------------------------------------------------------
 
