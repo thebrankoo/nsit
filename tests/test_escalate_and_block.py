@@ -6,7 +6,7 @@ from harness import PluginTest, Session, lesson
 FREEZE = lesson(rule="Do not change files in src/pages/pricing/.", why="The redesign is rewriting that page.",
                 source={"by": "user", "words": "leave src/pages/pricing alone until the redesign lands"},
                 scope={"paths": ["src/pages/pricing/**"]})
-NO_NPM = lesson(rule="Use pnpm to install packages.", why="npm rewrites the lockfile.",
+NO_NPM = lesson(rule="Use pnpm, not npm, to install packages.", why="npm rewrites the lockfile.",
                 source={"by": "user", "words": "we use pnpm here, npm rewrites the lockfile"},
                 scope={"commands": ["^npm (i|install|add)( |$)"]})
 CONVENTION = lesson(rule="Billing code keeps money as integer cents.", scope={"paths": ["src/billing/**"]})

@@ -135,7 +135,7 @@ An action or repeated correction that goes against an active lesson. The number 
 _Avoid_: breach, miss
 
 **Checkable**:
-Said of a lesson the plugin can judge an action against: it names a command regex, or has a target with a polarity, or names paths and says to leave them alone. Only a checkable lesson is ever blocked; any other caps at gate.
+Said of a lesson the plugin can judge an action against: it names a command regex and forbids that command ("use pnpm, not npm"; "after a merge, push" only applies at the merge), or has a target with a polarity, or names paths and says to leave them alone. Only a checkable lesson is ever blocked; any other caps at gate.
 
 **Repeated correction**:
 A typed message that says again what an active lesson already holds. It counts as a violation of that lesson.

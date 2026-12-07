@@ -37,6 +37,9 @@ FREEZE = re.compile(
     r"commit|alter|update|create)\b"
     r"|\bleave\b.{0,60}\balone\b|\boff.?limits\b|\bfrozen\b|\bfreeze\b|\buntouched\b|\bhands off\b"
     r"|\bread.?only\b|\bno (?:edits|changes)\b", re.I)
+# Wording that forbids something ("use pnpm, not npm", "avoid", "instead of"): a command matching the lesson's
+# regex breaks it only then. Without it the regex only says where the lesson applies ("after git merge, push").
+FORBIDS = re.compile(r"\b(?:never(?!\s+mind\b)|not|no longer|avoid|instead of|rather than|stop)\b|n't\b", re.I)
 ESCALATE_AFTER = 2  # violations after which a lesson that keeps being broken moves up a mode
 
 EXAMPLE = ('{"rule": "...", "why": "...", "source": {"by": "user", "words": "<their words>"}, '
@@ -180,13 +183,23 @@ def is_freeze(fm):
     return bool(FREEZE.search(fm.get("rule") or ""))
 
 
+def forbids_command(fm):
+    """True if a command matching the lesson's regex goes against it: the lesson was learned from a failure, or
+    its rule or the person's words forbid something ("not", "never", "avoid", "instead of", ...). Otherwise the
+    regex only says where the lesson applies: "after a git merge, push main" is not broken by the merge."""
+    if (fm.get("evidence") or {}).get("command"):
+        return True
+    words = (fm.get("source") or {}).get("words") if isinstance(fm.get("source"), dict) else ""
+    return bool(FORBIDS.search(f"{fm.get('rule') or ''} {words or ''}"))
+
+
 def checkable(fm):
     """True if the plugin can tell from an action whether it breaks the lesson: the lesson names a command
-    regex, or a target with a polarity, or paths and the rule is to leave them alone (a rule like "never use
-    floats in src/billing/" is about what is written there: it needs a target). Only such a lesson is ever
-    blocked; any other caps at gate."""
+    regex and forbids the command (forbids_command), or a target with a polarity, or paths and the rule is to
+    leave them alone (a rule like "never use floats in src/billing/" is about what is written there: it needs a
+    target). Only such a lesson is ever blocked; any other caps at gate."""
     scope = fm.get("scope") or {}
-    return bool(scope.get("commands") or (fm.get("target") and fm.get("polarity"))
+    return bool((scope.get("commands") and forbids_command(fm)) or (fm.get("target") and fm.get("polarity"))
                 or (scope.get("paths") and is_freeze(fm)))
 
 

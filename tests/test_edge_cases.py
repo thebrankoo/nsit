@@ -368,12 +368,12 @@ class UnwritableLessons(Edge):
         self.assertFalse((self.project.store / "archive").exists() and any((self.project.store / "archive").iterdir()))
 
     def test_a_violation_that_cannot_be_counted_is_still_reported_and_logged(self):
-        self.record(lesson(rule="Use pnpm to install packages.", why="npm rewrites the lockfile.",
+        self.record(lesson(rule="Use pnpm, not npm, to install packages.", why="npm rewrites the lockfile.",
                            scope={"commands": ["^npm (i|install|add)( |$)"]}))
         s = self.session()
         self.lock_lessons()
         r = s.bash_ok("npm install left-pad")
-        self.assertIn("Use pnpm to install packages.", r.context() or "")  # still reported, as read
+        self.assertIn("Use pnpm, not npm, to install packages.", r.context() or "")  # still reported, as read
         self.assertIn(("L-0001", "violation"), self.skipped())
 
 
