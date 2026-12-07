@@ -221,7 +221,7 @@ class AVeryLargeLesson(unittest.TestCase):
     def setUpClass(cls):
         cls.holder = _Holder()
         cls.p = p = Project.make(cls.holder)
-        words = "from now on " + "keep invoices in integer cents " * (HUGE // 31)
+        words = "from now on don't run psql by hand, " + "keep invoices in integer cents " * (HUGE // 31)
         s = Session(p)
         s.start()
         s.say(words)
@@ -326,7 +326,7 @@ class ManyLessonsBrokenAtOnce(unittest.TestCase):
         s.start()
         s.say("rules")
         for i in range(60):
-            r = s.add(lesson(rule=f"Prefer the wrapper over a raw push, case {i} ab{i} cd{i}.", why=f"Reason {i} xy{i}.",
+            r = s.add(lesson(rule=f"Use the wrapper, not a raw push, case {i} ab{i} cd{i}.", why=f"Reason {i} xy{i}.",
                              scope={"commands": [r"\bgit push\b"]}), "--distinct")
             assert r.code == 0, r
 

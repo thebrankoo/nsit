@@ -9,7 +9,7 @@ import json
 import os
 import shlex
 
-from . import drafts, ending, enforce, failures, judge, origin, patterns, stale
+from . import drafts, ending, enforce, failures, ids, judge, origin, patterns, stale
 from . import lesson as lessonfmt
 from . import redact, remarks, render, scope
 from .approve import is_exact_nsit
@@ -85,6 +85,10 @@ def session_start(payload, store):
     drafts.flush(store)  # a flagged remark whose turn never reached Stop must not die with .state/
     store.clear_state(keep=keep)
     _put_cli_on_path()
+    try:  # first: everything after it looks lessons up by id
+        renumbered = ids.renumber(store)
+    except Exception:  # the lessons apply as they are; the rest of session start still comes (as _stale_report)
+        renumbered = []
     ended = ending.check(store)  # before the digest is built: an ended lesson is never shown again
     always_on, skipped = [], []
     for path, fm in store.lessons():
@@ -100,6 +104,8 @@ def session_start(payload, store):
     if skipped:
         text += ("\n[nsit] Left out because a field looks like a secret: " + ", ".join(skipped)
                  + ". Tell the person to remove the secret from the lesson file by hand.")
+    if renumbered:
+        text += "\n" + render.renumber_report(renumbered, store.root)
     if ended:
         text += "\n" + render.ended_report(ended)
     held_back = [(name, problems) for _, name, problems in store.unreadable()]
@@ -113,6 +119,8 @@ def session_start(payload, store):
         text += "\n" + render.drafts_digest(pending)
     out = _context("SessionStart", text)
     warnings = []
+    if renumbered:  # the person commits the renamed files
+        warnings.append(render.renumber_report(renumbered, store.root))
     if held_back:
         warnings.append(render.unreadable_warning(held_back))
     if len(always_on) > ALWAYS_ON_WARN:

@@ -1,9 +1,10 @@
 """Violations: does an action (an edit, a command) or a message of the person go against a lesson?
 
 The plugin only judges what it can check, so a violation is never a guess:
-  - a command breaks a lesson whose command regex it matches (and, if the lesson has a target, whose target
-    rule it breaks); a lesson learned from a failure is broken only by repeating the failed command (its main
-    part, see scope.main_part), never by a variant of the command that worked;
+  - a command breaks a lesson whose command regex it matches when the lesson forbids it (lesson.forbids_command:
+    "use pnpm, not npm"; "after a merge, push" is not broken by the merge), or, if the lesson has a target,
+    whose target rule it breaks; a lesson learned from a failure is broken only by repeating the failed
+    command (its main part, see scope.main_part), never by a variant of the command that worked;
   - an edit breaks a lesson whose path scope covers it and whose target rule it breaks, or, if the lesson has
     no target, whose rule is to leave those paths alone ("Do not change files in ...");
   - a message that says the lesson again, or complains that it was not followed, breaks it too.
@@ -85,7 +86,7 @@ def command_violates(fm, command):
         return False
     failed = (fm.get("evidence") or {}).get("command")
     if not isinstance(failed, str) or not failed.strip():
-        return True  # no failure behind it: every command the regex matches breaks it
+        return lessonfmt.forbids_command(fm)  # matching breaks it only if it forbids; else it just applies there
     return _squash(scope.main_part(failed)) in _parts_run(command)
 
 

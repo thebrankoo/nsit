@@ -97,6 +97,10 @@ _Avoid_: broken, invalid, corrupt
 Rewriting a lesson's anchors, scope and the paths in its rule and why to where git shows they moved (a rename, committed or not). Logged. A `CLAUDE.md` or `.claude/rules/` line that names a moved path is reported with its new location, not repaired.
 _Avoid_: migrate, fix-up
 
+**Renumber**:
+Giving a lesson the next free id because another lesson, active or archived, has the same one (a merge, a copied file). The lesson with the earlier `source.time` keeps the id, with ties broken by file name, so every clone renumbers the same way. Logged, and named at session start.
+_Avoid_: re-id, reassign
+
 **Superseded**:
 Said of a lesson replaced by a newer lesson that contradicts it. The old lesson moves to the archive and the new one names it.
 
@@ -131,7 +135,7 @@ An action or repeated correction that goes against an active lesson. The number 
 _Avoid_: breach, miss
 
 **Checkable**:
-Said of a lesson the plugin can judge an action against: it names a command regex, or has a target with a polarity, or names paths and says to leave them alone. Only a checkable lesson is ever blocked; any other caps at gate.
+Said of a lesson the plugin can judge an action against: it names a command regex and forbids that command ("use pnpm, not npm"; "after a merge, push" only applies at the merge), or has a target with a polarity, or names paths and says to leave them alone. Only a checkable lesson is ever blocked; any other caps at gate.
 
 **Repeated correction**:
 A typed message that says again what an active lesson already holds. It counts as a violation of that lesson.
