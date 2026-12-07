@@ -113,9 +113,17 @@ class ClaudeIsRefused(Base):
                 self.assertEqual(r.code, 2, r)
                 self.assertEqual(self.snapshot(), before)
 
+    def test_an_id_with_spaces_reaches_the_lesson_and_is_refused_as_a_block(self):
+        lid = self.record(NO_VERIFY)
+        before = self.snapshot()
+        for flag in ("--update", "--supersedes"):
+            with self.subTest(flag=flag):
+                r = self.nsit("add", flag, f" {lid} ", data={**PNPM, "rule": "Anything goes."})
+                self.assert_refused(r, before, lid, "block", verb="change")
+
     def test_a_lesson_escalated_to_block_mid_session_is_protected_from_then_on(self):
         lid = self.record(FREEZE)
-        self.assertEqual(self.nsit("end", lid, "--because", "x", claude=True).code, 0)  # remind: free
+        self.assertEqual(self.nsit("end", lid, "--because", "x").code, 0)  # remind: free
         lid = self.record(FREEZE)
         for _ in range(2):
             self.s.pre_edit(PRICING)
@@ -139,6 +147,18 @@ class ClaudeIsRefused(Base):
         self.assertEqual(r.code, 0, r)
         self.assertIn(f"{lid} is already recorded", r.out)
         self.assertEqual(self.snapshot()[0], before[0])
+
+    def test_the_same_block_lesson_from_a_draft_still_completes_the_draft(self):
+        lid = self.record(NO_VERIFY)
+        self.s.say("never use --no-verify, I said")
+        self.s.stop()
+        self.s.stop(active=True)
+        [draft] = self.project.draft_files()
+        did = draft.stem
+        r = self.nsit("add", data={**NO_VERIFY, "from_draft": did})
+        self.assertEqual(r.code, 0, r)
+        self.assertIn(f"{lid} is already recorded", r.out)
+        self.assertEqual(self.project.draft_files(), [])
 
 
 class ThePersonCan(Base):
@@ -180,8 +200,7 @@ class RemindStaysFree(Base):
 class UpdateKeepsTargetAndPolarity(Base):
     def test_update_without_target_or_polarity_keeps_the_old_ones(self):
         lid = self.record({**PNPM, "target": "package manager", "polarity": "require"})
-        data = {k: v for k, v in PNPM.items()}
-        r = self.nsit("add", "--update", lid, data={**data, "rule": "Use pnpm for every install."})
+        r = self.nsit("add", "--update", lid, data={**PNPM, "rule": "Use pnpm for every install."})
         self.assertEqual(r.code, 0, r)
         self.assertEqual(self.project.field(lid, "target"), "package manager")
         self.assertEqual(self.project.field(lid, "polarity"), "require")

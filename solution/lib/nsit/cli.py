@@ -105,10 +105,10 @@ def add(store, args, stdin, stdout, stderr):
             stderr.write(_person_only("nsit add", *held, store, "change"))
             return 2
         if held:  # the same gate or block lesson said again: it is already there, and stays as it is
-            fm = held[1]
-            stdout.write(f"{fm['id']} is already recorded ({fm['mode']} mode), so nothing was changed: only the "
+            kept = held[1]
+            stdout.write(f"{kept['id']} is already recorded ({kept['mode']} mode), so nothing was changed: only the "
                          f"person can change a gate or block lesson.\n")
-            _settle_turn(store, "update", fm["id"])
+            _settle_sources(store, {**fm, "id": kept["id"]}, "update", failure, from_draft)
             return 0
         replaced = []
         if decision["kind"] == "update":
@@ -139,13 +139,7 @@ def add(store, args, stdin, stdout, stderr):
             continue
         if target:
             archived.append((old["id"], target))
-    if failure:
-        failures.mark_lesson(store, failure["id"], fm["id"])
-    if from_draft:  # completes an earlier remark: says nothing about the one flagged in this turn
-        drafts.remove(store, from_draft)
-        store.append_log({"action": "complete-draft", "draft": from_draft, "id": fm["id"]})
-    elif not (failure and lessonfmt.is_failure(fm)):  # a lesson learned from a command says nothing about the remark
-        _settle_turn(store, "update" if updated else "add", fm["id"])
+    _settle_sources(store, fm, "update" if updated else "add", failure, from_draft)
     where = ("always-on: shown at the start of every session and to every subagent" if lessonfmt.is_always_on(fm)
              else "shown where its scope applies")
     rel = path.relative_to(store.root)
@@ -162,6 +156,18 @@ def add(store, args, stdin, stdout, stderr):
         stdout.write(f"Superseded {old_id}: moved to {target.relative_to(store.root)}\n")
     stdout.write(instructions.pointer(store.root, [(path, fm)]))
     return 0
+
+
+def _settle_sources(store, fm, how, failure, from_draft):
+    """What the recorded lesson `fm` came from is dealt with: the failed command it was learned from, the draft
+    it completes, or else the remark flagged in this turn."""
+    if failure:
+        failures.mark_lesson(store, failure["id"], fm["id"])
+    if from_draft:  # completes an earlier remark: says nothing about the one flagged in this turn
+        drafts.remove(store, from_draft)
+        store.append_log({"action": "complete-draft", "draft": from_draft, "id": fm["id"]})
+    elif not (failure and lessonfmt.is_failure(fm)):  # a lesson learned from a command says nothing about the remark
+        _settle_turn(store, how, fm["id"])
 
 
 def fix_instructions(store, args, stdout, stderr):
@@ -350,11 +356,12 @@ def end(store, args, stdout, stderr):
         stderr.write(f"nsit end: there is no active or stale lesson {args[0]!r}. `nsit list` shows the lessons.\n")
         return 2
     path, fm = found
-    if _from_claude() and fm.get("mode") in PROTECTED:
+    claude = _from_claude()
+    if claude and fm.get("mode") in PROTECTED:
         stderr.write(_person_only("nsit end", path, fm, store, "lift"))
         return 2
     try:
-        store.end_lesson(path, fm, reason, "claude" if _from_claude() else "person")
+        store.end_lesson(path, fm, reason, "claude" if claude else "person")
     except redact.SecretRefused as e:
         return _refuse(stderr, e, "nsit end")
     stdout.write(f"Ended {fm['id']}: {fm['rule']} It is archived and will not be shown again.\n")
