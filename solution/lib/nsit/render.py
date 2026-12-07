@@ -245,6 +245,20 @@ def ended_report(ended):
                       "longer apply, so you can stop following them:", *lines])
 
 
+def renumbered(done):
+    """One line per lesson renumbered because another had its id (ids.renumber): [(old, new, rule, path)]."""
+    return [f'{old} "{_clip(rule, 60)}" is now {new}: another lesson had the same id (a merged branch or a '
+            f'copied file).' for old, new, rule, _ in done]
+
+
+def renumber_report(done, root):
+    """What session start (and an `nsit` command that repaired first) says about renumbered lessons."""
+    files = ", ".join(f"`{path.relative_to(root).as_posix()}`" for *_, path in done[:REPORT_MAX])
+    more = f" and {len(done) - REPORT_MAX} more" if len(done) > REPORT_MAX else ""
+    return "\n".join(["[nsit] " + line for line in renumbered(done)]
+                     + [f"[nsit] Commit the renamed lesson file{'s' if len(done) > 1 else ''}: {files}{more}."])
+
+
 UNREADABLE, MISSING = "can't be read", "is missing"  # what is wrong with a line (lesson.py uses them)
 
 

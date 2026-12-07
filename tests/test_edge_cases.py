@@ -413,8 +413,7 @@ class MergedBranches(Edge):
         self.assertIn("integer cents", log)
         self.assertIn("rounds half up", log)
 
-    @unittest.expectedFailure  # #28 finding: both files are L-0002; the "shown" record keeps one id, hiding the other
-    def test_both_lessons_apply_after_the_merge(self):
+    def test_both_lessons_apply_after_the_merge(self):  # #38: session start renumbers the later L-0002
         s = self.session()
         ctx = s.read("src/billing/fees.js").context()
         self.assertIn("integer cents", ctx)
@@ -422,7 +421,7 @@ class MergedBranches(Edge):
 
     def test_new_ids_continue_after_the_highest(self):
         r = self.session().add(lesson(rule="Another rule about owls.", why="owls"), "--distinct")
-        self.assertIn("L-0003", r.out)
+        self.assertIn("L-0004", r.out)  # #38: the session start renumbered the second L-0002 to L-0003
 
 
 class TwoSessionsInOneProject(Edge):

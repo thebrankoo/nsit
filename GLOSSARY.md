@@ -97,6 +97,10 @@ _Avoid_: broken, invalid, corrupt
 Rewriting a lesson's anchors, scope and the paths in its rule and why to where git shows they moved (a rename, committed or not). Logged. A `CLAUDE.md` or `.claude/rules/` line that names a moved path is reported with its new location, not repaired.
 _Avoid_: migrate, fix-up
 
+**Renumber**:
+Giving a lesson the next free id because another lesson, active or archived, has the same one (a merge, a copied file). The lesson with the earlier `source.time` keeps the id, with ties broken by file name, so every clone renumbers the same way. Logged, and named at session start.
+_Avoid_: re-id, reassign
+
 **Superseded**:
 Said of a lesson replaced by a newer lesson that contradicts it. The old lesson moves to the archive and the new one names it.
 

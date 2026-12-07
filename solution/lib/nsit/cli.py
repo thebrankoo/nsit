@@ -3,7 +3,7 @@ so Claude can fix the call in the same turn."""
 import json
 import os
 
-from . import conflicts, drafts, ending, failures, instructions, judge
+from . import conflicts, drafts, ending, failures, ids, instructions, judge
 from . import lesson as lessonfmt
 from . import redact, remarks, render
 from .store import Store, now, root_for_cli
@@ -78,49 +78,53 @@ def add(store, args, stdin, stdout, stderr):
     except ValueError as e:
         stderr.write(f"nsit add: the lesson is not valid JSON ({e}). Nothing was recorded.\n")
         return 2
+    if choice["kind"] in ("supersede", "update"):  # the id given must name one lesson, not one of two
+        _renumber(store, stdout)
     try:
-        # redact the raw input, before whitespace is collapsed: a pasted .env is recognised by its lines
-        data = redact.clean(data, free=lessonfmt.INPUT_FREE_TEXT)
-        from_draft = data.pop("from_draft", None) if isinstance(data, dict) else None
-        from_failure = data.pop("from_failure", None) if isinstance(data, dict) else None
-        failure = None
-        if from_failure is not None:
-            failure = failures.get(store, from_failure) if isinstance(from_failure, str) else None
-            if failure is None:
-                stderr.write(f"nsit add: nothing was recorded. There is no failure {from_failure!r}: use the id "
-                             f"the plugin gave when it offered the failure (F-0001), or leave out "
-                             f"\"from_failure\".\n")
+        # the id is picked and the file written under the lessons lock: two runs at once get different ids
+        with store.locked():
+            # redact the raw input, before whitespace is collapsed: a pasted .env is recognised by its lines
+            data = redact.clean(data, free=lessonfmt.INPUT_FREE_TEXT)
+            from_draft = data.pop("from_draft", None) if isinstance(data, dict) else None
+            from_failure = data.pop("from_failure", None) if isinstance(data, dict) else None
+            failure = None
+            if from_failure is not None:
+                failure = failures.get(store, from_failure) if isinstance(from_failure, str) else None
+                if failure is None:
+                    stderr.write(f"nsit add: nothing was recorded. There is no failure {from_failure!r}: use the id "
+                                 f"the plugin gave when it offered the failure (F-0001), or leave out "
+                                 f"\"from_failure\".\n")
+                    return 2
+            if from_draft is not None and not (isinstance(from_draft, str) and drafts.find(store, from_draft)):
+                stderr.write(f"nsit add: nothing was recorded. There is no draft {from_draft!r}: leave out "
+                             f"\"from_draft\", or use an id from the drafts list (`nsit list`).\n")
                 return 2
-        if from_draft is not None and not (isinstance(from_draft, str) and drafts.find(store, from_draft)):
-            stderr.write(f"nsit add: nothing was recorded. There is no draft {from_draft!r}: leave out "
-                         f"\"from_draft\", or use an id from the drafts list (`nsit list`).\n")
-            return 2
-        given = {k for k in ("target", "polarity") if isinstance(data, dict) and k in data}
-        fm = lessonfmt.from_input(data, store.read_turn(), store.next_id(), now(), failure)
-        ending.on_add(store, fm)
-        decision = _decide(store, fm, choice, stderr)
-        if decision is None:
-            return 2
-        held = _held(decision)
-        if held and choice["kind"] in ("supersede", "update"):
-            stderr.write(_person_only("nsit add", *held, store, "change"))
-            return 2
-        if held:  # the same gate or block lesson said again: it is already there, and stays as it is
-            kept = held[1]
-            stdout.write(f"{kept['id']} is already recorded ({kept['mode']} mode), so nothing was changed: only the "
-                         f"person can change a gate or block lesson.\n")
-            _settle_sources(store, {**fm, "id": kept["id"]}, "update", failure, from_draft)
-            return 0
-        replaced = []
-        if decision["kind"] == "update":
-            old_path, old = decision["target"]
-            fm = _as_update(fm, old, given)
-            path, fm = store.write_lesson(fm, old_path)
-        else:
-            if decision["kind"] == "supersede":
-                replaced = decision["targets"]
-                fm["supersedes"] = [old["id"] for _, old in replaced]
-            path, fm = store.write_lesson(fm)
+            given = {k for k in ("target", "polarity") if isinstance(data, dict) and k in data}
+            fm = lessonfmt.from_input(data, store.read_turn(), store.next_id(), now(), failure)
+            ending.on_add(store, fm)
+            decision = _decide(store, fm, choice, stderr)
+            if decision is None:
+                return 2
+            held = _held(decision)
+            if held and choice["kind"] in ("supersede", "update"):
+                stderr.write(_person_only("nsit add", *held, store, "change"))
+                return 2
+            if held:  # the same gate or block lesson said again: it is already there, and stays as it is
+                kept = held[1]
+                stdout.write(f"{kept['id']} is already recorded ({kept['mode']} mode), so nothing was changed: only the "
+                             f"person can change a gate or block lesson.\n")
+                _settle_sources(store, {**fm, "id": kept["id"]}, "update", failure, from_draft)
+                return 0
+            replaced = []
+            if decision["kind"] == "update":
+                old_path, old = decision["target"]
+                fm = _as_update(fm, old, given)
+                path, fm = store.write_lesson(fm, old_path)
+            else:
+                if decision["kind"] == "supersede":
+                    replaced = decision["targets"]
+                    fm["supersedes"] = [old["id"] for _, old in replaced]
+                path, fm = store.write_lesson(fm)
     except redact.SecretRefused as e:
         return _refuse(stderr, e)
     except lessonfmt.Invalid as e:
@@ -345,6 +349,7 @@ def end(store, args, stdout, stderr):
     if not (reason or "").strip():
         stderr.write(usage)
         return 2
+    _renumber(store, stdout)  # so the id names one lesson, never one of two picked by chance
     held = next(((name, keys) for _, name, keys in store.unreadable() if name == args[0]), None)
     if held:
         stderr.write(f"nsit end: {held[0]} can't be ended while {render.unreadable_keys(held[1])}: "
@@ -367,6 +372,13 @@ def end(store, args, stdout, stderr):
         return _refuse(stderr, e, "nsit end")
     stdout.write(f"Ended {fm['id']}: {fm['rule']} It is archived and will not be shown again.\n")
     return 0
+
+
+def _renumber(store, stdout):
+    """Repair duplicate lesson ids (ids.renumber) before a command looks a lesson up by id, and say what moved."""
+    done = ids.renumber(store)
+    if done:
+        stdout.write(render.renumber_report(done, store.root).replace("[nsit] ", "") + "\n")
 
 
 def _settle_turn(store, how, lesson_id=None):
@@ -422,6 +434,11 @@ def list_(store, stdout):
         for fm in stale:
             gone = ', '.join((fm.get('stale') or {}).get('paths') or [])
             stdout.write(f"{fm['id']} {render.clip(fm['rule'], LIST_RULE)} (gone: {render.clip(gone, LIST_WHERE)})\n")
+    dups = ids.find(store)
+    if dups:
+        stdout.write("Duplicate ids (two lessons share one; the next session start renumbers the later one):\n")
+        for lesson_id, names in sorted(dups.items()):
+            stdout.write(f"{lesson_id} {', '.join(names)}\n")
     held = store.unreadable()
     if held:
         stdout.write("Unreadable (a line can't be read or is missing: not applied, the file is left as it is; fix the line by hand):\n")
