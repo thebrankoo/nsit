@@ -95,6 +95,16 @@ class AddRefusals(PluginTest):
                             "an entry of scope.commands is", "limit is 200")
         self.assert_refused(self.add(anchors=["src/" + "a" * 250]), "an entry of anchors is", "limit is 200")
 
+    def test_a_long_end_condition_of_any_kind_is_refused(self):
+        self.assert_refused(self.add(until={"kind": "branch_merged", "branch": "a" * 300}),
+                            "until.branch is 300", "limit is 200")
+        self.assert_refused(self.add(until={"kind": "path_exists", "path": "a" * 300}),
+                            "until.path is 300", "limit is 200")
+
+    def test_a_long_source_by_is_refused(self):
+        self.assert_refused(self.add(source={"by": "u" * 100, "words": "keep money as integer cents"}),
+                            "source.by is 100", "limit is 40")
+
     def test_every_field_over_its_limit_is_named_at_once(self):
         self.assert_refused(self.add(rule="x" * 400, why="y" * 700, until="z" * 250, target="t" * 90),
                             "rule is 400", "why is 700", "until.text is 250", "target is 90")

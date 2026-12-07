@@ -107,7 +107,7 @@ def violations(counted):
             "Undo or redo it the way each says:")
     modes = list(dict.fromkeys(fm.get("mode") for fm, escalated in counted if escalated and fm.get("mode") in _NOW))
     if modes:
-        head += " Where it says it moved up: " + "; ".join(f"in {m} mode {_NOW[m]}" for m in modes) + "."
+        head += " A lesson marked as moved up: " + "; ".join(f"in {m} mode, {_NOW[m]}" for m in modes) + "."
     return "\n".join([head, *lines, *_more(len(shown), len(counted))])
 
 

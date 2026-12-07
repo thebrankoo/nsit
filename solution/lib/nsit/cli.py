@@ -30,7 +30,7 @@ USAGE = """usage: nsit <command>
 scope is {"paths": [globs]}, {"commands": [regexes]}, {"tasks": [keywords]} (any mix),
 or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition: {"kind": "branch_merged", "branch": "..."}, {"kind": "date", "date": "YYYY-MM-DD"}, {"kind": "path_exists", "path": "..."}, {"kind": "path_missing", "path": "..."} or plain text for one only you can judge, which you end with nsit end), "from_draft" (the id of the draft this lesson completes), "from_failure" (the id of the failed command it was learned from: source {"by": "failure"} needs it, and scope.commands).
 "target" (the one thing the rule is about: a literal text such as "--no-verify" lets the plugin check actions against it) and "polarity" ("forbid" or "require") go together.
-Limits (a longer one is refused, nothing is written): rule 300 characters, why 600, until text 200, target 80; at most 20 paths, 10 commands and 20 anchors, each entry 200 characters. The person's words are kept to 600.
+Limits (a longer one is refused, nothing is written): rule 300 characters, why 600, until 200, target 80, source.by 40; at most 20 paths, 10 commands and 20 anchors, each entry 200 characters. The person's words are kept to 600.
 A rule that says "never" or "must not" starts in block mode if the plugin can check it (a command scope, a target and polarity, or paths and a rule to leave them alone), else in gate.
 """
 

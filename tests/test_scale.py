@@ -348,6 +348,8 @@ class ManyLessonsBrokenAtOnce(unittest.TestCase):
         ctx = s.bash_ok("git push origin main").context()
         self.assertIsNotNone(ctx)
         self.assertLessEqual(len(ctx), INJECTION_CHARS + 400)
+        self.assertEqual(len(lesson_lines(ctx)), INJECT_MAX)
+        self.assertIn("and 55 more", ctx)
 
 
 class AHugePrompt(unittest.TestCase):

@@ -66,7 +66,7 @@ Fields:
 - If the person says something again that a lesson already holds, the plugin tells you which lesson. Follow it, and don't record it a second time (`nsit skip --reason "already a lesson"`).
 - When an action is refused as breaking a block lesson, don't retry it or look for a way around: do it the way the lesson says, or tell the person what stops you.
 
-Over-long text is refused, never cut: `until` text 200 characters, `target` 80, at most 20 `scope.paths`, 10 `scope.commands` and 20 `anchors`, each entry 200. If `nsit add` refuses, it says what is missing or too long. Fix the JSON and run it again in the same turn. A refusal that says a field "still looks like a secret" means a path, command, task or anchor holds one: describe it instead ("the deploy key file"). Anything secret-looking in `rule`, `why` or `words` is replaced by `[REDACTED:<kind>]` before it is kept.
+Over-long text is refused, never cut: `until` 200 characters, `target` 80, `source.by` 40, at most 20 `scope.paths`, 10 `scope.commands` and 20 `anchors`, each entry 200. If `nsit add` refuses, it says what is missing or too long. Fix the JSON and run it again in the same turn. A refusal that says a field "still looks like a secret" means a path, command, task or anchor holds one: describe it instead ("the deploy key file"). Anything secret-looking in `rule`, `why` or `words` is replaced by `[REDACTED:<kind>]` before it is kept.
 
 ## When the plugin reports stale lessons or instructions
 

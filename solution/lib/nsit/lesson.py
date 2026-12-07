@@ -17,7 +17,7 @@ INPUT_FREE_TEXT = FREE_TEXT | {"source", "until"}  # `source` and `until` may al
 INPUT_KEYS = {"rule", "why", "source", "scope", "until", "anchors", "target", "polarity"}
 SCOPE_LISTS = ("paths", "commands", "tasks")
 WORDS_MAX = 600  # characters of the person's words kept in a lesson (as in drafts and remarks)
-RULE_MAX, WHY_MAX, UNTIL_TEXT_MAX, TARGET_MAX = 300, 600, 200, 80  # `nsit add` refuses text over these
+RULE_MAX, WHY_MAX, UNTIL_TEXT_MAX, TARGET_MAX, BY_MAX = 300, 600, 200, 80, 40  # `nsit add` refuses text over these (until: any kind)
 LIST_MAX = {"scope.paths": 20, "scope.commands": 10, "anchors": 20}  # entries a list may hold
 ENTRY_MAX = 200  # characters in one path, command pattern or anchor
 TASK_KEYWORDS = (2, 5)  # a task scope is 2 to 5 lowercase single words
@@ -212,11 +212,15 @@ def from_input(data, turn, lesson_id, time, failure=None):
     _too_long("why", why, WHY_MAX, "Give the one reason it exists, e.g. \"Float rounding broke invoice totals.\"", problems)
 
     source = _source(data.get("source"), problems)
+    if source:
+        _too_long("source.by", source["by"], BY_MAX, 'Use "user", or "failure" for a failed command.', problems)
     scope = _scope(data.get("scope"), problems)
     until = _until(data.get("until"), problems)
-    if until and until["kind"] == "text":
-        _too_long("until.text", until["text"], UNTIL_TEXT_MAX,
-                  'Name the one thing that ends it, e.g. "until the redesign is merged".', problems)
+    if until:
+        name = UNTIL_FIELD[until["kind"]]
+        _too_long(f"until.{name}", until[name], UNTIL_TEXT_MAX,
+                  'Name the one thing that ends it, e.g. "until the redesign is merged".' if name == "text"
+                  else "Shorten it.", problems)
     anchors = data.get("anchors") or []
     if not (isinstance(anchors, list) and all(isinstance(a, str) for a in anchors)):
         problems.append('anchors must be a list of paths, e.g. "anchors": ["src/billing/fees.js"]')
