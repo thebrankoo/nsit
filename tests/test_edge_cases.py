@@ -55,23 +55,21 @@ class Edge(PluginTest):
 
 class HandEdits(Edge):
     """The frontmatter is one `key: <JSON>` per line, "valid YAML" (README). A person editing it may write YAML
-    that is not JSON, or make a typo."""
+    that is not JSON, or make a typo. Fixed in #36: a plain word is read as a word; a line that still can't be read
+    holds the lesson back, and its file is never rewritten."""
 
-    @unittest.expectedFailure  # #28 finding: the scope line is skipped, and a lesson without a scope is always-on
     def test_a_typo_in_one_line_does_not_turn_a_folder_lesson_into_an_always_on_one(self):
         self.record(BILLING)
         self.edit_lesson('"paths": ["src/billing/**"]', '"paths": ["src/billing/**", ]')  # a trailing comma
         ctx = Session(self.project).start().context()
         self.assertNotIn("Billing keeps integer cents.", ctx)
 
-    @unittest.expectedFailure  # #28 finding: the unreadable line is rewritten as `scope: null`, losing the edit
     def test_a_line_that_cannot_be_read_is_left_as_the_person_wrote_it(self):
         self.record(BILLING)
         f = self.edit_lesson('"paths": ["src/billing/**"]', '"paths": ["src/billing/**", ]')
         Session(self.project).start()
         self.assertIn("src/billing/**", self.line(f, "scope"))
 
-    @unittest.expectedFailure  # #28 finding: `mode: gate` (unquoted) is dropped, then rewritten as `mode: null`
     def test_an_unquoted_yaml_value_is_read_as_yaml_reads_it(self):
         self.record(BILLING)
         f = self.edit_lesson('mode: "remind"', "mode: gate")
@@ -81,13 +79,11 @@ class HandEdits(Edge):
         self.assertTrue(s.pre_edit("src/billing/a.js").out, "the first edit of a gate-mode folder is refused")
         self.assertEqual(self.line(f, "mode"), 'mode: "gate"')
 
-    @unittest.expectedFailure  # #28 finding: `status: active` (unquoted) makes the lesson vanish from list and digest
     def test_an_unquoted_status_keeps_the_lesson_active(self):
         self.record(lesson(rule="Always-on rule X.", scope={"always": True}))
         self.edit_lesson('status: "active"', "status: active")
         self.assertIn("Always-on rule X.", Session(self.project).start().context())
 
-    @unittest.expectedFailure  # #28 finding: an unknown mode ("BLOCK") is treated as remind, silently
     def test_a_mode_in_capitals_still_counts(self):
         self.record(lesson(rule="Never change files in src/legacy/.", scope={"paths": ["src/legacy/**"]}))
         self.edit_lesson('mode: "block"', 'mode: "BLOCK"')
@@ -96,6 +92,121 @@ class HandEdits(Edge):
         (self.project.root / "src" / "legacy" / "a.js").write_text("a\n")
         r = s.pre_edit("src/legacy/a.js")
         self.assertTrue(r.out, "the first edit of a block-mode folder is refused")
+
+    # --- #36: a line the plugin cannot read holds the lesson back; the file is never touched ---------------
+
+    TYPO = ('"paths": ["src/billing/**"]', '"paths": ["src/billing/**", ]')  # a trailing comma
+
+    def always_on(self):
+        self.record(lesson(rule="Always-on rule X.", scope={"always": True}))
+
+    def test_a_lesson_with_an_unreadable_line_is_not_injected_gated_or_blocked(self):
+        self.record(BILLING)
+        self.project.set_mode("L-0001", "gate")
+        self.edit_lesson(*self.TYPO)
+        s = self.session()
+        (self.project.root / "src" / "billing").mkdir(parents=True)
+        (self.project.root / "src" / "billing" / "a.js").write_text("a\n")
+        self.assertFalse(s.pre_edit("src/billing/a.js").out, "a held-back gate lesson does not refuse the edit")
+        self.assertNotIn("Billing keeps", s.read("src/billing/a.js").out)
+
+    def test_a_lesson_with_an_unreadable_line_is_not_blocked_on(self):
+        self.record(lesson(rule="Do not run the seed script.", scope={"commands": [r"\bseed\.sh\b"]}))
+        self.project.set_mode("L-0001", "block")
+        self.edit_lesson('"commands": ["\\\\bseed\\\\.sh\\\\b"]', '"commands": ["\\\\bseed\\\\.sh\\\\b", ]')
+        self.assertFalse(self.session().pre_bash("./seed.sh").out)
+
+    def test_session_start_names_the_lesson_and_every_key_that_cannot_be_read(self):
+        self.always_on()
+        self.edit_lesson('status: "active"', 'status: "active')
+        self.edit_lesson("scope: ", "scope: [1, ")
+        r = Session(self.project).start()
+        self.assertNotIn("Always-on rule X.", r.context())
+        self.assertIn("L-0001", r.context())
+        self.assertIn("`status`", r.context())
+        self.assertIn("`scope`", r.context())
+        self.assertIn("L-0001", r.json()["systemMessage"], "the person is told too")
+
+    def test_the_file_is_byte_for_byte_the_same_after_session_start(self):
+        self.record(BILLING)
+        f = self.edit_lesson(*self.TYPO)
+        f.write_text(f.read_text().replace("## Why", "## Why (edited by hand)"))  # the body drifted too
+        before = f.read_bytes()
+        Session(self.project).start()
+        self.assertEqual(f.read_bytes(), before)
+
+    def test_the_lesson_applies_again_once_the_line_is_fixed(self):
+        self.always_on()
+        f = self.edit_lesson('status: "active"', 'status: "active')
+        self.assertNotIn("Always-on rule X.", Session(self.project).start().context())
+        f.write_text(f.read_text().replace('status: "active', 'status: "active"'))
+        r = Session(self.project).start()
+        self.assertIn("Always-on rule X.", r.context())
+        self.assertNotIn("systemMessage", r.json())
+
+    def test_nsit_list_shows_an_unreadable_lesson_apart_from_the_active_ones(self):
+        self.record(BILLING)
+        self.edit_lesson(*self.TYPO)
+        out = self.project.nsit("list").out
+        self.assertIn("Unreadable", out)
+        self.assertIn("L-0001", out)
+        self.assertIn("scope", out)
+        self.assertNotIn("[remind]", out, "it is not listed as active")
+
+    def test_nsit_end_refuses_an_unreadable_lesson_and_leaves_it_alone(self):
+        self.record(BILLING)
+        f = self.edit_lesson(*self.TYPO)
+        before = f.read_bytes()
+        r = self.project.nsit("end", "L-0001", "--because", "no longer needed")
+        self.assertEqual(r.code, 2, r)
+        self.assertIn("scope", r.err)
+        self.assertEqual(f.read_bytes(), before)
+        self.assertTrue(f.exists())
+
+    def test_an_unreadable_id_line_names_the_file(self):
+        self.always_on()
+        f = self.edit_lesson('id: "L-0001"', 'id: "L-0001')
+        ctx = Session(self.project).start().context()
+        self.assertIn(f.name, ctx)
+        self.assertIn("`id`", ctx)
+
+    def test_a_file_with_no_id_line_at_all_is_still_ignored_without_a_word(self):
+        d = self.project.store / "lessons"
+        d.mkdir(parents=True)
+        (d / "L-0099-no-id.md").write_text('---\nrule: "x"\nscope: [1, \n---\n')
+        r = Session(self.project).start()
+        self.assertNotIn("L-0099", r.context() or "")
+        self.assertNotIn("systemMessage", r.json())
+
+    def test_an_unknown_mode_or_status_holds_the_lesson_back(self):
+        for key, old, new in (("mode", 'mode: "remind"', 'mode: "strict"'), ("status", 'status: "active"', 'status: "actve"')):
+            with self.subTest(key=key):
+                self.project = Project.make(self)
+                self.always_on()
+                f = self.edit_lesson(old, new)
+                before = f.read_bytes()
+                ctx = Session(self.project).start().context()
+                self.assertNotIn("Always-on rule X.", ctx)
+                self.assertIn(f"`{key}`", ctx)
+                self.assertEqual(f.read_bytes(), before)
+
+    def test_a_value_in_yaml_block_style_is_unreadable_not_empty(self):
+        self.record(BILLING)
+        f = self.edit_lesson(self.line(self.project.lesson_files()[0], "scope"),
+                             'scope:\n  paths:\n    - "src/billing/**"')
+        before = f.read_bytes()
+        ctx = Session(self.project).start().context()
+        self.assertIn("`scope`", ctx)
+        self.assertEqual(f.read_bytes(), before)
+
+    def test_a_plain_word_where_an_object_belongs_is_unreadable_and_breaks_no_hook(self):
+        self.record(BILLING)
+        f = self.edit_lesson(self.line(self.project.lesson_files()[0], "scope"), "scope: src/billing")
+        s = self.session()
+        self.assertEqual(s.start().code, 0)
+        self.assertEqual(s.read("src/billing/a.js").code, 0)
+        self.assertIn("scope", self.project.nsit("list").out)
+        self.assertIn("src/billing", f.read_text())
 
     def test_a_violation_count_that_is_not_a_number_starts_again_from_one(self):
         self.record(lesson(rule="Do not run the seed script.", scope={"commands": [r"\bseed\.sh\b"]}))

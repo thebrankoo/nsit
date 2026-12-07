@@ -4,7 +4,7 @@ import json
 
 from . import conflicts, drafts, ending, failures, instructions, judge
 from . import lesson as lessonfmt
-from . import redact, remarks
+from . import redact, remarks, render
 from .store import Store, now, root_for_cli
 
 USAGE = """usage: nsit <command>
@@ -289,6 +289,12 @@ def end(store, args, stdout, stderr):
     if not (reason or "").strip():
         stderr.write(usage)
         return 2
+    held = next(((name, keys) for _, name, keys in store.unreadable() if name == args[0]), None)
+    if held:
+        stderr.write(f"nsit end: {held[0]} can't be ended while {render.unreadable_keys(held[1])} can't be read: "
+                     "nsit never rewrites a file it can't read. Fix the line in .claude/nsit/lessons/ by hand "
+                     "(or delete the file), then run it again.\n")
+        return 2
     found = next(((p, fm) for p, fm in store.lessons()
                   if fm.get("id") == args[0] and fm.get("status") in ("active", "stale")), None)
     if found is None:
@@ -351,6 +357,11 @@ def list_(store, stdout):
         stdout.write("Stale (their paths are gone and git shows no rename: not applied; `nsit end <id> --because ...` ends one):\n")
         for fm in stale:
             stdout.write(f"{fm['id']} {fm['rule']} (gone: {', '.join((fm.get('stale') or {}).get('paths') or [])})\n")
+    held = store.unreadable()
+    if held:
+        stdout.write("Unreadable (a line can't be read: not applied, the file is left as it is; fix the line by hand):\n")
+        for path, name, keys in held:
+            stdout.write(f"{name} ({', '.join(keys)}) {path.name}\n")
     if pending:
         stdout.write("Drafts (remarks that looked like lessons and were never recorded):\n")
         for fm in pending:

@@ -193,19 +193,31 @@ class Store:
 
     # --- lessons --------------------------------------------------------------------------------
 
-    def lessons(self):
-        """Every lesson file in lessons/ (not the archive), parsed; unreadable files are skipped."""
+    def _read_lessons(self):
+        """[(path, frontmatter, unreadable keys)] for every lesson file in lessons/ (not the archive) that has an
+        id line; a file that is not a lesson at all (no frontmatter, no id) is skipped."""
         out = []
         if not self.lessons_dir.is_dir():
             return out
         for f in sorted(self.lessons_dir.glob("*.md")):
             try:
-                fm = lessonfmt.parse(f.read_text())
+                fm, bad = lessonfmt.read(f.read_text())
             except (OSError, ValueError):
                 continue
-            if fm.get("id"):
-                out.append((f, fm))
+            if fm.get("id") or "id" in bad:
+                out.append((f, fm, bad))
         return out
+
+    def lessons(self):
+        """Every lesson in lessons/ (not the archive), parsed. A lesson with a line the plugin can't read is not
+        here: it is held back, see `unreadable`. Every caller therefore leaves it alone, and never rewrites it."""
+        return [(f, fm) for f, fm, bad in self._read_lessons() if not bad]
+
+    def unreadable(self):
+        """[(path, name, keys)] of the lessons held back because a line can't be read (the glossary's
+        Unreadable): the file, the lesson's id (or its file name when the `id` line is the one that can't be
+        read), and the keys. Such a file is never written to; it applies again by itself once the line is fixed."""
+        return [(f, fm.get("id") or f.name, bad) for f, fm, bad in self._read_lessons() if bad]
 
     @contextmanager
     def locked(self):

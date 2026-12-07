@@ -220,6 +220,33 @@ def ended_report(ended):
                       "longer apply, so you can stop following them:", *lines])
 
 
+def unreadable_keys(keys):
+    named = [f"`{k}`" for k in keys]
+    if len(named) == 1:
+        return f"the {named[0]} line"
+    return "the " + ", ".join(named[:-1]) + " and " + named[-1] + " lines"
+
+
+def unreadable_report(items):
+    """What session start says to Claude about lessons held back because a line can't be read. `items` are
+    (name, keys): the lesson's id (or file name) and the keys. Claude cannot fix the file (the plugin never
+    rewrites it), so it passes this on."""
+    lines = [f"- {name}: {unreadable_keys(keys)} can't be read, so the lesson is not applied" for name, keys in items[:REPORT_MAX]]
+    if len(items) > REPORT_MAX:
+        lines.append(f"- …and {len(items) - REPORT_MAX} more.")
+    return ("[nsit] Lessons held back because a line in the lesson file can't be read. The files are untouched. "
+            "Tell the person to fix the line by hand in `.claude/nsit/lessons/`; the lesson then applies again by itself:\n"
+            + "\n".join(lines))
+
+
+def unreadable_warning(items):
+    """The line the person sees at session start: they made the edit, and only they can fix it."""
+    names = ", ".join(f"{name} ({', '.join(keys)})" for name, keys in items[:REPORT_MAX])
+    more = f" and {len(items) - REPORT_MAX} more" if len(items) > REPORT_MAX else ""
+    return (f"[nsit] Not applied, a line can't be read: {names}{more}. Fix it in .claude/nsit/lessons/ "
+            f"(the file is untouched); the lesson applies again by itself.")
+
+
 REPORT_MAX = 5  # lines of one kind in a stale report
 
 
