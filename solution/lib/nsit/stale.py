@@ -35,7 +35,7 @@ MAX_CHAIN = 10                # renames followed one after the other
 MAX_PATHS = 200               # paths looked at in one scan
 INSTRUCTION_FILES = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")
 RULES_DIR = ".claude/rules"
-REPORTED = "stale-reported.json"  # in .state/: the instruction lines already reported this session
+REPORTED = "stale-reported.json"  # in the session's folder: the instruction lines already reported this session
 
 _BACKTICKED = re.compile(r"`([^`\n]+)`")
 _PLAIN = re.compile(r"(?<![\w./@:~$-])(?:\./)?[\w.-]+(?:/[\w.-]+)+/?(?![\w@])")
@@ -321,8 +321,8 @@ def instruction_findings(store, judge=None):
 
 
 def unreported(store, findings):
-    """The findings not yet reported this session (.state/ is cleared at session start), which now count as reported."""
-    f = store.state_dir / REPORTED
+    """The findings not yet reported this session (its folder is cleared at session start), which now count as reported."""
+    f = store.session_dir / REPORTED
     try:
         done = set(json.loads(f.read_text()))
     except (OSError, ValueError, TypeError):
@@ -330,7 +330,7 @@ def unreported(store, findings):
     keyed = {f"{rel}:{number}:{path}": item for item in findings for rel, number, path, _ in [item]}
     fresh = [item for key, item in keyed.items() if key not in done]
     if fresh:
-        store.ensure()
+        store.ensure_session()
         tmp = f.with_name(f.name + ".tmp")
         tmp.write_text(json.dumps(sorted(done | set(keyed))), encoding="utf-8")
         os.replace(tmp, f)

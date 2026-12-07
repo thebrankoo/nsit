@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -427,7 +428,6 @@ class MergedBranches(Edge):
 class TwoSessionsInOneProject(Edge):
     """Two terminals with Claude open in the same folder. Each session's lessons keep their own source."""
 
-    @unittest.expectedFailure  # #28 finding: .state/turn.json is shared: the lesson gets session B's id and words
     def test_a_lesson_recorded_in_one_session_keeps_that_sessions_words_and_id(self):
         a, b = Session(self.project), Session(self.project)
         a.start()
@@ -447,8 +447,77 @@ class TwoSessionsInOneProject(Edge):
         a.say("until the redesign is merged leave src/legacy alone")
         b.start()
         b.say("hello")
+        self.assertEqual(self.project.draft_files(), [])  # still A's pending turn: A can record it itself
+        a.end()
         (draft,) = self.project.draft_files()
         self.assertIn("until the redesign is merged leave src/legacy alone", draft.read_text())
+
+    def test_another_session_starting_does_not_show_this_sessions_lessons_again(self):
+        self.record(lesson(rule="Billing code uses integer cents.", scope={"paths": ["src/billing/**"]}))
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        self.assertTrue(a.read("src/billing/fees.js").out)
+        b.start()
+        self.assertFalse(a.read("src/billing/fees.js").out)
+        self.assertTrue(b.read("src/billing/fees.js").out)  # B has its own record
+
+    def test_a_session_end_leaves_no_state_behind(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        a.say("what does fees.js do?")
+        b.start()
+        b.say("and tax.js?")
+        a.end()
+        self.assertEqual(self.project.turn(), self.project.turn(b))  # B's turn is untouched
+        self.assertIsNone(self.project.turn(a))
+        self.assertEqual(sorted(p.name for p in (self.project.store / ".state").iterdir() if p.is_dir()),
+                         [b.id])
+
+    def test_a_session_gone_for_a_day_is_swept_and_its_remark_kept_as_a_draft(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        a.say("until the redesign is merged leave src/legacy alone")  # then A crashes: no SessionEnd
+        folder = self.project.store / ".state" / a.id
+        day_ago = time.time() - 25 * 3600
+        for f in [folder, *folder.iterdir()]:
+            os.utime(f, (day_ago, day_ago))
+        b.start()
+        self.assertFalse(folder.exists())
+        (draft,) = self.project.draft_files()
+        self.assertIn("leave src/legacy alone", draft.read_text())
+
+    def test_a_remark_left_in_the_layout_before_40_is_kept_as_a_draft_and_the_old_files_go(self):
+        a = Session(self.project)
+        a.start()
+        a.say("until the redesign is merged leave src/legacy alone")
+        a.read("README.md")
+        state = self.project.store / ".state"
+        for f in (state / a.id).iterdir():  # where an older version kept them
+            f.rename(state / f.name)
+        (state / a.id).rmdir()
+        Session(self.project).start()
+        (draft,) = self.project.draft_files()
+        self.assertIn("leave src/legacy alone", draft.read_text())
+        self.assertEqual([f.name for f in state.iterdir() if f.is_file() and not f.name.endswith(".lock")], [])
+
+    def test_a_session_idle_for_less_than_a_day_is_kept(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        a.say("what does fees.js do?")
+        b.start()
+        self.assertIsNotNone(self.project.turn(a))
+
+    def test_the_cli_in_the_persons_own_terminal_takes_the_session_that_spoke_last(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        a.say("from now on money is always integer cents, floats bit us")
+        time.sleep(0.02)  # mtime order
+        b.start()
+        b.say("from now on prices are shown with two decimals")
+        r = self.project.nsit("add", stdin=json.dumps(lesson(
+            rule="Prices show two decimals.", source={"by": "user", "words": "prices are shown with two decimals"})))
+        self.assertEqual(r.code, 0, r)
+        self.assertIn(b.id, self.project.lesson_files()[0].read_text())
 
 
 class Paths(Edge):

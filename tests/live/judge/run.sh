@@ -38,9 +38,9 @@ run() {  # run <name> <prompt> <allowed tools> [env assignments...]
       --permission-mode acceptEdits --allowedTools "$tools" --max-turns 14 --max-budget-usd 1.00 \
       > "$out/$name.stream.jsonl" 2> "$out/$name.stderr.txt") || echo "claude exited $?" >> "$out/$name.stderr.txt"
   python3 -c "import time; print('%.1f s wall clock' % (time.time() - $t0))" > "$out/$name.wall.txt"
-  { echo "--- right after $name"; ls "$proj/.claude/nsit/lessons" "$proj/.claude/nsit/drafts" "$proj/.claude/nsit/.state" 2>&1 || true; } >> "$out/store-after.txt"
+  { echo "--- right after $name"; ls "$proj/.claude/nsit/lessons" "$proj/.claude/nsit/drafts" "$proj/.claude/nsit/.state" "$proj/.claude/nsit/.state/"*/ 2>&1 || true; } >> "$out/store-after.txt"
   sleep 12  # a judge may still be running after the session ended
-  { echo "--- 12 s later"; for f in "$proj/.claude/nsit/.state/"judge-*.json; do [ -e "$f" ] && { echo "$f"; cat "$f"; echo; }; done; true; } >> "$out/store-after.txt"
+  { echo "--- 12 s later"; for f in "$proj/.claude/nsit/.state/"*/judge-*.json; do [ -e "$f" ] && { echo "$f"; cat "$f"; echo; }; done; true; } >> "$out/store-after.txt"
   cp -R "$proj/.claude/nsit" "$out/store-$name" 2>/dev/null || true
 }
 

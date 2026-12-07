@@ -16,9 +16,9 @@ class SessionState(PluginTest):
         s1.say("keep money as integer cents")
         state = self.project.store / ".state"
         self.assertTrue(any(state.iterdir()), "UserPromptSubmit should keep the turn in .state/")
-        self.assertTrue(self.project.git_ignored(".claude/nsit/.state/turn.json"))
+        self.assertTrue(self.project.git_ignored(f".claude/nsit/.state/{s1.id}/turn.json"))
 
-        Session(self.project).start()
+        s1.start(source="resume")  # a session start clears that session's own folder
 
         self.assertTrue(state.is_dir())
         self.assertEqual(list(state.iterdir()), [])
@@ -42,8 +42,9 @@ class SessionState(PluginTest):
             self.project.hook({"session_id": "s", "cwd": str(self.project.root),
                                "hook_event_name": "SessionStart", "source": "startup"}, env=env)
         lines = env_file.read_text().splitlines()
-        self.assertEqual(len(lines), 1)
+        self.assertEqual(len(lines), 2)
         self.assertIn(str(CLI.parent), lines[0])
+        self.assertEqual(lines[1], "export NSIT_SESSION=s")  # `nsit add` finds its own session's turn (#40)
 
 
 class AutoApprove(PluginTest):

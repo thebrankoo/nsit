@@ -164,7 +164,7 @@ class StaysFast(Kept):
                 r = s.say(blob)
                 self.assertEqual(r.code, 0, r)
                 self.assertLess(time.monotonic() - t0, 3.0)
-                self.assertTrue((self.project.store / ".state" / "turn.json").exists())
+                self.assertTrue(self.project.turn_file(s).exists())
 
 
 class RefusedWhenItStillLooksLikeASecret(Kept):
@@ -210,7 +210,7 @@ class HookState(Kept):
         s.start()
         secret = "ghp" + "_" + BODY + "x1y2z3"
         s.say(f"my token is {secret}, and DB_PASSWORD=hunter2hunter2 too")
-        state = (self.project.store / ".state" / "turn.json").read_text()
+        state = self.project.turn_file(s).read_text()
         self.assertIn("[REDACTED:github-token]", state)
         self.assertIn("DB_PASSWORD=[REDACTED:key-value]", state)
         self.assert_nothing_secret_kept(BODY, "hunter2hunter2")

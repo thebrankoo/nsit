@@ -81,10 +81,14 @@ class Project:
                               cwd=self.root, env=env, timeout=20)
         return Result(proc)
 
-    def nsit(self, *args, stdin="", cwd=None, env=None):
+    def nsit(self, *args, stdin="", cwd=None, env=None, env_file=None):
         """Run the CLI from the project folder, no CLAUDE_PROJECT_DIR. Without `env` it runs as the person in
-        their own terminal; env={"CLAUDECODE": "1"} runs it the way Claude's Bash tool does (#44)."""
-        proc = subprocess.run([str(CLI), *args], input=stdin, capture_output=True, text=True,
+        their own terminal; env={"CLAUDECODE": "1"} runs it the way Claude's Bash tool does (#44). An existing
+        `env_file` is sourced first, as Claude's Bash tool sources the session's CLAUDE_ENV_FILE."""
+        cmd = [str(CLI), *args]
+        if env_file is not None and Path(env_file).exists():
+            cmd = ["/bin/sh", "-c", '. "$0"; exec "$@"', str(env_file), *cmd]
+        proc = subprocess.run(cmd, input=stdin, capture_output=True, text=True,
                               cwd=cwd or self.root, env=self.env(**(env or {})), timeout=20)
         return Result(proc)
 
@@ -102,25 +106,32 @@ class Project:
         d = self.store / "drafts"
         return sorted(d.glob("*.md")) if d.is_dir() else []
 
-    def turn(self):
-        """The current turn as the plugin keeps it between hooks (.state/turn.json), or None."""
-        f = self.store / ".state" / "turn.json"
-        return json.loads(f.read_text()) if f.exists() else None
+    def turn_file(self, session=None):
+        """Where a session keeps its current turn (.state/<session>/turn.json). Without `session`: the turn
+        saved last by any session, or None."""
+        if session is not None:
+            return self.store / ".state" / session.id / "turn.json"
+        turns = sorted(self.store.glob(".state/*/turn.json"), key=lambda f: f.stat().st_mtime)
+        return turns[-1] if turns else None
+
+    def turn(self, session=None):
+        """The current turn as the plugin keeps it between hooks, or None (see turn_file)."""
+        f = self.turn_file(session)
+        return json.loads(f.read_text()) if f is not None and f.exists() else None
 
     def verdict_files(self):
-        """The judge's verdicts kept in .state/, one file per prompt_id."""
-        d = self.store / ".state"
-        return sorted(d.glob("judge-*.json")) if d.is_dir() else []
+        """The judge's verdicts kept in the sessions' folders, one file per prompt_id."""
+        return sorted(self.store.glob(".state/*/judge-*.json"))
 
     def wait_for_verdict(self, timeout=15):
         """The judge runs in the background: wait until it has written its verdict on the last message said.
         Returns the file, or None. Only that message's file counts: the judge of an earlier message can finish
         late and leave its own verdict after the newer message cleared the old ones."""
-        f = self.store / ".state" / f"judge-{self.last_prompt_id}.json"
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if f.exists():
-                return f
+            found = list(self.store.glob(f".state/*/judge-{self.last_prompt_id}.json"))
+            if found:
+                return found[0]
             time.sleep(0.05)
         return None
 
@@ -155,13 +166,23 @@ class Session:
         self.p = project
         self.id = session_id or str(uuid.uuid4())
         self.prompt_id = None
+        # Claude Code keeps one env file per session (~/.claude/session-env/<session_id>/); SessionStart hooks
+        # write to it and the session's Bash tool sources it before each command.
+        self.env_file = self.p.root.parent / "session-env" / self.id / "sessionstart-hook-1.sh"
 
     def _base(self, event):
         return {"session_id": self.id, "transcript_path": f"/tmp/{self.id}.jsonl",
                 "cwd": str(self.p.root), "hook_event_name": event}
 
     def start(self, source="startup"):
-        return self.p.hook({**self._base("SessionStart"), "source": source})
+        self.env_file.parent.mkdir(parents=True, exist_ok=True)
+        env = self.p.env(CLAUDE_PROJECT_DIR=str(self.p.root), CLAUDE_PLUGIN_ROOT=str(PLUGIN),
+                         CLAUDE_ENV_FILE=str(self.env_file))
+        return self.p.hook({**self._base("SessionStart"), "source": source}, env=env)
+
+    def end(self, reason="prompt_input_exit"):
+        """The session ends (the person quits, or /clear starts a new one)."""
+        return self.p.hook({**self._base("SessionEnd"), "reason": reason})
 
     def subagent_start(self, agent_id=None, agent_type="Explore"):
         """A subagent is starting: the SubagentStart payload (it carries the subagent's agent_id and agent_type)."""
@@ -222,8 +243,9 @@ class Session:
 
     def add(self, lesson, *flags):
         """Claude records a lesson: the PreToolUse check, then the CLI itself. `flags` are what Claude adds
-        when `nsit add` asks it to decide about a possible conflict (--distinct, --supersedes L-0001, ...)."""
-        return self.p.nsit("add", *flags, stdin=json.dumps(lesson))
+        when `nsit add` asks it to decide about a possible conflict (--distinct, --supersedes L-0001, ...).
+        Like Claude's Bash tool, it runs with what this session's SessionStart put in its env file."""
+        return self.p.nsit("add", *flags, stdin=json.dumps(lesson), env_file=self.env_file)
 
     def compact(self):
         """The context was summarised: Claude Code starts the session again with source "compact"."""

@@ -67,7 +67,12 @@ class Typed(PluginTest):
         f = self.project.root.parent / "judge.log"
         return len(f.read_text().splitlines()) if f.exists() else 0
 
-    def skips(self):
+    def skips(self, session=None):
+        """The skip record's lines of this session (`session`, else the current one)."""
+        sid = (session or self.s).id
+        return [s for s in self.all_skips() if s["session_id"] == sid]
+
+    def all_skips(self):
         f = self.project.store / ".state" / "skipped.jsonl"
         return [json.loads(line) for line in f.read_text().splitlines()] if f.exists() else []
 
@@ -81,7 +86,7 @@ class Typed(PluginTest):
         return "nsit add" in (r.context() or "")
 
     def fresh(self):
-        """A new session with a typed turn current (the end of the last one cleared .state/)."""
+        """A new session with a typed turn current (the end of the last one deleted its folder)."""
         self.s = Session(self.project)
         self.s.start()
         self.s.say("work on the project")
@@ -97,7 +102,7 @@ class Typed(PluginTest):
         self.assertEqual(self.violations(), 0)
         self.assertEqual(self.s.stop().out, "", "a message that was not typed was sent back at its Stop")
         skips = self.skips()
-        Session(self.project).start()  # the session ends: nothing may be kept as a draft
+        self.s.end()  # the session ends: nothing may be kept as a draft
         self.assertEqual(self.project.draft_files(), [])
         return skips
 
@@ -208,7 +213,7 @@ class NothingIsLearnedFromAMessageThatWasNotTyped(Typed):
         self.s.prompt_id = typed_id  # the typed message's Stop is handled as before
         out = self.s.stop()
         self.assertIn("nsit add", out.json()["reason"])
-        Session(self.project).start()
+        self.s.end()
         self.assertEqual(len(self.project.draft_files()), 1)
         self.assertIn("pnpm", self.project.draft_files()[0].read_text())
 
@@ -226,12 +231,18 @@ class Skips(Typed):
         self.assertNotIn("pnpm", (self.project.store / ".state" / "skipped.jsonl").read_text())
         self.assertTrue(self.project.git_ignored(".claude/nsit/.state/skipped.jsonl"))
 
-    def test_the_record_grows_one_line_per_skip_and_is_cleared_at_session_start(self):
+    def test_the_record_grows_one_line_per_skip_and_keeps_the_newest_200(self):
         self.s.say(wrapped("peer", SAID))
         self.s.say(SAID, source="system")
         self.assertEqual([s["signal"] for s in self.skips()], ["wrapper", "source"])
-        Session(self.project).start()
-        self.assertEqual(self.skips(), [])
+        other = Session(self.project)
+        other.start()  # shared by every session: another start leaves it
+        self.assertEqual(len(self.skips()), 2)
+        f = self.project.store / ".state" / "skipped.jsonl"
+        f.write_text(f.read_text() * 100)
+        other.say(SAID, source="system")
+        self.assertEqual(len(self.all_skips()), 200)
+        self.assertEqual(self.all_skips()[-1]["session_id"], other.id)
 
     def test_a_secret_in_a_skipped_message_is_stored_nowhere(self):
         for text in (wrapped("task-notification", "use " + SECRET + " " + SAID), "use " + SECRET):

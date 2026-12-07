@@ -58,7 +58,17 @@ class Verdicts(Judged):
         self.assertEqual(len(files), 1)
         self.assertIn(self.s.prompt_id, files[0].name)
         self.assertEqual(json.loads(files[0].read_text())["verdict"], "LESSON")
-        self.assertTrue(self.project.git_ignored(".claude/nsit/.state/" + files[0].name))
+        self.assertTrue(self.project.git_ignored(files[0].relative_to(self.project.root).as_posix()))
+
+    def test_another_sessions_message_leaves_this_sessions_verdict(self):
+        self.judge(says("LESSON"))
+        self.say_and_wait(QUIET)
+        mine = self.project.verdict_files()
+        other = Session(self.project)
+        other.start()
+        other.say("what does fees.js do?")
+        self.assertIsNotNone(self.project.wait_for_verdict())
+        self.assertTrue(mine[0].exists())
 
     def test_none_is_kept_too(self):
         self.judge(says("NONE"))
@@ -189,7 +199,7 @@ class WithoutAVerdict(Judged):
         self.judge("exit 1")
         self.s.say(WEAK)
         self.s.stop()
-        Session(self.project).start()  # the session ends: a remark nobody completed is kept
+        self.s.end()  # the session ends: a remark nobody completed is kept
         self.assertEqual(len(self.project.draft_files()), 1)
 
     def test_a_verdict_that_comes_after_stop_still_drafts_the_remark(self):

@@ -202,8 +202,8 @@ class OneGitSnapshot(EndTest):
         self.calls = None
         self.project.hook = self.counting_hook
 
-    def counting_hook(self, payload):
-        env = self.project.env(CLAUDE_PROJECT_DIR=str(self.project.root), CLAUDE_PLUGIN_ROOT=str(PLUGIN))
+    def counting_hook(self, payload, env=None):
+        env = env or self.project.env(CLAUDE_PROJECT_DIR=str(self.project.root), CLAUDE_PLUGIN_ROOT=str(PLUGIN))
         proc = subprocess.run([sys.executable, "-I", "-c", GIT_COUNTER, str(PLUGIN / "lib")],
                               input=json.dumps(payload), capture_output=True, text=True, cwd=self.project.root,
                               env=env, timeout=20)
