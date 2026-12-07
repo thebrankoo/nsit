@@ -74,6 +74,23 @@ class Store:
         self.state_dir = self.dir / ".state"
         self.log_file = self.dir / "log.jsonl"
 
+    def symlinks(self):
+        """The symlinks at `.claude`, `.claude/nsit` or anywhere inside the store, as paths relative to the project,
+        without following any (ADR 0011). Empty means the store is safe to use. Only the parts below the project
+        root are looked at: the project itself may be reached through a link."""
+        for part in (self.root / ".claude", self.dir):
+            if part.is_symlink():
+                return [part.relative_to(self.root).as_posix()]
+        if not self.dir.is_dir():
+            return []
+        found = []
+        for dirpath, dirnames, filenames in os.walk(self.dir):  # os.walk never follows links by default
+            for name in dirnames + filenames:
+                p = Path(dirpath) / name
+                if p.is_symlink():
+                    found.append(p.relative_to(self.root).as_posix())
+        return sorted(found)
+
     # --- setup and session state ----------------------------------------------------------------
 
     def ensure(self):
