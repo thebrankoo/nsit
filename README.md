@@ -29,6 +29,8 @@ Then work as usual. There is nothing to configure: the hooks (`SessionStart`, `S
 
 Everything is in the project, under `.claude/nsit/`. Nothing is written to your home folder, and the plugin has no server; the only thing that leaves your machine is the background model check described below.
 
+nsit never reads or writes through a symlink there. If `.claude`, `.claude/nsit` or anything inside it is a symlink (a cloned repository can commit one), nsit is off for the session: it touches nothing, and session start tells Claude which link to remove. `tests/test_store_symlinks.py` checks this for every hook and command: your home folder, a folder next to the project and a project folder the link points at stay byte-for-byte unchanged.
+
 | Path | What | In git? |
 | --- | --- | --- |
 | `.claude/nsit/lessons/L-0001-<words>.md` | One file per active lesson: frontmatter (rule, why, source, scope, mode, end condition) and a readable body | committed, yours to review |

@@ -4,6 +4,10 @@ A Claude Code plugin that keeps what a person tells Claude once (decisions, corr
 
 ## Kept knowledge
 
+**Store**:
+The `.claude/nsit/` folder and everything in it: lessons, the archive, drafts, `log.jsonl` and the gitignored `.state/`. See ADR 0011 for symlinks in it.
+_Avoid_: memory, cache
+
 **Lesson**:
 One kept record of something learned in a session, carrying its rule, why, source, scope and end condition.
 _Avoid_: memory, note, entry

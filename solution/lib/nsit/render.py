@@ -255,6 +255,20 @@ def problem_keys(problems):
     return ", ".join(k if kind == UNREADABLE else f"{k} missing" for k, kind in problems)
 
 
+LINKS_MAX = 20  # symlinks named in the "nsit is off" message; a hostile repo could commit thousands
+
+
+def store_off(links):
+    """What session start and every `nsit` command say when the store holds a symlink (ADR 0011)."""
+    named = ", ".join(f"`{link}`" for link in links[:LINKS_MAX])
+    if len(links) > LINKS_MAX:
+        named += f" and {len(links) - LINKS_MAX} more under `.claude/nsit/`"
+    return (f"[nsit] nsit is off: {named} "
+            f"{'is a symlink' if len(links) == 1 else 'are symlinks'}, and nsit never reads or writes through one. "
+            "Tell the person. Do not remove the link yourself: it may be committed and shared. To fix it, the person "
+            "removes the link, then starts a new session so the lessons are shown again.")
+
+
 def unreadable_report(items):
     """What session start says to Claude about lessons held back because a line can't be read or is missing.
     `items` are (name, problems): the lesson's id (or file name) and [(key, kind)]. Claude cannot fix the file

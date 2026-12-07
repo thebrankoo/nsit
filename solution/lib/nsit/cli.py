@@ -41,6 +41,10 @@ def main(argv, stdin, stdout, stderr):
         return 0
     cmd, args = argv[0], argv[1:]
     store = Store(root_for_cli())
+    links = store.symlinks()
+    if links:  # off (ADR 0011): nothing in the store is read or written
+        stderr.write(render.store_off(links) + "\n")
+        return 1
     if cmd == "add":
         return add(store, args, stdin, stdout, stderr)
     if cmd == "list":

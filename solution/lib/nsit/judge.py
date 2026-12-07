@@ -25,6 +25,7 @@ import tempfile
 from pathlib import Path
 
 from . import redact
+from .store import Store
 
 LESSON, NONE, RETURNING = "LESSON", "NONE", "RETURNING"
 OFF = ("off", "0", "false", "no")
@@ -101,7 +102,8 @@ def start(store, prompt_id, prompt, earlier=()):
         earlier = [(rid, words) for rid, words in earlier if not _unsafe(words)]
         text = build_prompt(message, [words for _, words in earlier])
         store.ensure()
-        job = json.dumps({"out": str(verdict_file(store.state_dir, prompt_id)), "prompt_id": str(prompt_id),
+        job = json.dumps({"out": str(verdict_file(store.state_dir, prompt_id)), "root": str(store.root),
+                          "prompt_id": str(prompt_id),
                           "prompt": text, "remarks": [rid for rid, _ in earlier]})
         child = subprocess.Popen([sys.executable, "-I", "-c", _BOOT, _LIB], stdin=subprocess.PIPE,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
@@ -143,7 +145,7 @@ def run():
     try:
         job = json.loads(sys.stdin.read())
         record = parse(_ask(job["prompt"]), job.get("remarks") or [])
-        if record:
+        if record and not Store(job["root"]).symlinks():  # a link made while it ran: write nothing (ADR 0011)
             _write(job["out"], {"prompt_id": job["prompt_id"], **record})
     except Exception:  # never loud: the plugin works without a verdict
         pass

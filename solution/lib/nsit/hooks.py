@@ -31,7 +31,13 @@ def main(stdin, stdout):
     root = root_for_hook(payload)
     if handler is None or root is None:
         return
-    out = handler(payload, Store(root))
+    store = Store(root)
+    links = store.symlinks()
+    if links:  # off for this run (ADR 0011): only session start speaks, and it touches nothing
+        if handler is session_start:
+            stdout.write(json.dumps(_context("SessionStart", render.store_off(links))))
+        return
+    out = handler(payload, store)
     if isinstance(out, str):  # PreCompact: plain text is the instruction itself
         stdout.write(out)
     elif out:
