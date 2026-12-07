@@ -6,17 +6,21 @@
     drafts/D-<n>.md          remarks flagged as lessons but never recorded (gitignored, see drafts.py)
     failures.json            the latest failed commands, kept across sessions (gitignored, see failures.py)
     remarks.json             the person's words from the last turns Claude skipped (gitignored, see remarks.py)
-    .state/                  session scratch, gitignored, cleared at session start: the current turn
-                             (turn.json), which lessons each agent was shown (shown.json, shown.lock), the
-                             hashes of each session's scheduled prompts (crons-*.json, kept across compaction)
-                             and the messages that were not typed, without their text (skipped.jsonl)
+    .state/                  scratch, gitignored: the messages that were not typed, without their text
+                             (skipped.jsonl), the locks, and one folder per session:
+    .state/<session>/        that session's current turn (turn.json), the judge's verdicts (judge-*.json),
+                             which lessons each agent was shown (shown.json, shown.lock), the hashes of its
+                             scheduled prompts (crons.json) and the instruction lines already reported. Two
+                             sessions open in one project each keep their own. A session start clears its own
+                             folder (compaction keeps the turn, verdicts and crons), a session end deletes it,
+                             and a folder left untouched for a day is swept at the next session start.
 """
-import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,7 +29,13 @@ from . import lesson as lessonfmt
 from . import redact
 
 STORE_DIR = Path(".claude") / "nsit"
-CRONS_PREFIX = "crons-"
+CRONS = "crons.json"
+NO_SESSION = "no-session"  # the folder of a hook payload without a session id
+SKIPS_KEEP = 200  # the newest lines of .state/skipped.jsonl kept: every session adds to it
+SESSION_IDLE = 24 * 3600  # seconds: a session folder untouched this long belongs to a session that is gone
+# What .state/ held at its top before it had one folder per session (#40): swept at session start.
+LEGACY_STATE = ("turn.json", "shown.json", "shown.lock", "stale-reported.json")
+LEGACY_PREFIXES = ("judge-", "crons-")
 GITIGNORE = [".state/", "drafts/", "failures.json", "failures.lock", "remarks.json", "remarks.lock"]
 GITATTRIBUTES = ["log.jsonl merge=union"]
 
@@ -66,14 +76,68 @@ def root_for_cli(cwd=None):
     return here
 
 
+def session_folder(session_id):
+    """The name of a session's folder in .state/: its id made safe to use as a file name."""
+    name = re.sub(r"[^A-Za-z0-9_-]", "_", session_id)[:80] if isinstance(session_id, str) else ""
+    return name or NO_SESSION
+
+
 class Store:
-    def __init__(self, root):
+    def __init__(self, root, session=None):
+        """`session` is the id of the session whose scratch this store reads and writes (session_dir). The
+        lessons, log, drafts and the rest are the project's, shared by every session."""
         self.root = Path(root)
         self.dir = self.root / STORE_DIR
         self.lessons_dir = self.dir / "lessons"
         self.archive_dir = self.lessons_dir / "archive"
         self.state_dir = self.dir / ".state"
+        self.session_dir = self.state_dir / session_folder(session)
         self.log_file = self.dir / "log.jsonl"
+
+    def for_session(self, session):
+        """The same project, seen from another session."""
+        return Store(self.root, session)
+
+    def legacy(self):
+        """The same project, seen as the one session .state/ held before it had a folder per session (#40): its
+        turn and verdicts are at the top of .state/. Only for keeping that turn's remark before it is swept."""
+        old = Store(self.root)
+        old.session_dir = self.state_dir
+        return old
+
+    def legacy_files(self):
+        """The files the layout before #40 left at the top of .state/."""
+        return [f for f in self.state_dir.iterdir() if f.name in LEGACY_STATE
+                or (f.name.startswith(LEGACY_PREFIXES) and f.suffix == ".json")] if self.state_dir.is_dir() else []
+
+    def _session_dirs(self):
+        """The session folders in .state/. (The store holds no symlink here: hooks and the CLI check that first.)"""
+        return [d for d in self.state_dir.iterdir() if d.is_dir()] if self.state_dir.is_dir() else []
+
+    def newest_session(self):
+        """The id (folder name) of the session whose turn was saved last, or None. For the CLI run where the
+        session is not known (NSIT_SESSION unset: the person's own terminal)."""
+        turns = []
+        for d in self._session_dirs():
+            try:
+                turns.append((os.lstat(d / "turn.json").st_mtime, d.name))
+            except OSError:
+                continue
+        return max(turns)[1] if turns else None
+
+    def idle_sessions(self, idle=SESSION_IDLE):
+        """The ids (folder names) of the other sessions whose folder nothing has touched for `idle` seconds."""
+        out = []
+        for d in self._session_dirs():
+            if d == self.session_dir:
+                continue
+            try:
+                touched = max([os.lstat(d).st_mtime] + [os.lstat(f).st_mtime for f in d.iterdir()])
+            except OSError:
+                continue
+            if time.time() - touched >= idle:
+                out.append(d.name)
+        return out
 
     def symlinks(self):
         """The symlinks at `.claude`, `.claude/nsit` or anywhere inside the store, as paths relative to the project,
@@ -109,26 +173,34 @@ class Store:
         if missing:
             ga.write_text("".join(f"{line}\n" for line in lines + missing))
 
-    def clear_state(self, keep=()):
-        if self.state_dir.is_dir():
-            for f in self.state_dir.iterdir():
+    def ensure_session(self):
+        self.ensure()
+        self.session_dir.mkdir(exist_ok=True)
+
+    def empty_session(self, keep=()):
+        """Empty this session's folder, but for the files named in `keep`. Other sessions' folders stay."""
+        if self.session_dir.is_dir():
+            for f in self.session_dir.iterdir():
                 if f.name in keep:
                     continue
                 if f.is_dir():
                     shutil.rmtree(f, ignore_errors=True)
                 else:
                     f.unlink(missing_ok=True)
-        self.ensure()
+
+    def delete_session(self):
+        """Delete this session's folder."""
+        shutil.rmtree(self.session_dir, ignore_errors=True)
 
     def write_turn(self, turn):
-        self.ensure()
+        self.ensure_session()
         text = json.dumps(redact.clean(turn))
         redact.guard(text, ".state/turn.json")
-        _write_atomic(self.state_dir / "turn.json", text)
+        _write_atomic(self.session_dir / "turn.json", text)
 
     def read_turn(self):
         try:
-            return json.loads((self.state_dir / "turn.json").read_text())
+            return json.loads((self.session_dir / "turn.json").read_text())
         except (OSError, ValueError):
             return None
 
@@ -142,40 +214,39 @@ class Store:
         """The turn was dealt with: `how` is "add" or "skip" ("update" joins them with its ticket). Stop then does not send Claude back."""
         self.update_turn(recorded=how)
 
-    def write_crons(self, session_id, crons):
-        """Keep the fingerprints of a session's scheduled prompts (origin.scheduled_prompts), replacing its list.
-        Hashes only: the prompts themselves are never kept. Not passed through redact.guard: a SHA-256 in hex
-        looks like a token to it, and the file holds nothing else."""
-        self.ensure()
-        _write_atomic(self.cron_file(session_id), json.dumps(crons))
+    def write_crons(self, crons):
+        """Keep the fingerprints of this session's scheduled prompts (origin.scheduled_prompts), replacing its
+        list. Hashes only: the prompts themselves are never kept. Not passed through redact.guard: a SHA-256 in
+        hex looks like a token to it, and the file holds nothing else."""
+        self.ensure_session()
+        _write_atomic(self.session_dir / CRONS, json.dumps(crons))
 
-    def read_crons(self, session_id):
-        """The fingerprints kept for a session's scheduled prompts, or None."""
+    def read_crons(self):
+        """The fingerprints kept for this session's scheduled prompts, or None."""
         try:
-            crons = json.loads(self.cron_file(session_id).read_text())
+            crons = json.loads((self.session_dir / CRONS).read_text())
         except (OSError, ValueError):
             return None
         return crons if isinstance(crons, dict) else None
 
-    def cron_file(self, session_id):
-        return self.state_dir / (CRONS_PREFIX + hashlib.sha256(str(session_id).encode("utf-8")).hexdigest()[:24] + ".json")
-
-    def cron_files(self):
-        """Every session's scheduled-prompt fingerprints in .state/."""
-        return [f.name for f in self.state_dir.glob(CRONS_PREFIX + "*.json")] if self.state_dir.is_dir() else []
-
     def record_skip(self, session_id, prompt_id, kind, signal):
         """Note that a message was not typed (origin.classify) and so taught nothing: when, in which session, which
-        prompt, what kind and which signal decided. Never the message text. A line that can't be written is lost
-        quietly: the record is for the person looking, nothing depends on it."""
+        prompt, what kind and which signal decided. Never the message text. The record is shared by every session
+        and keeps the newest SKIPS_KEEP lines. A line that can't be written is lost quietly: the record is for the
+        person looking, nothing depends on it."""
         entry = {"time": now(), "session_id": _id_or_none(session_id), "prompt_id": _id_or_none(prompt_id),
                  "kind": kind, "signal": signal}
         line = json.dumps(entry)
         try:
             redact.guard(line, ".state/skipped.jsonl")
             self.ensure()
-            with open(self.state_dir / "skipped.jsonl", "a", encoding="utf-8") as fh:
-                fh.write(line + "\n")
+            f = self.state_dir / "skipped.jsonl"
+            with _locked(self.state_dir / "skipped.lock"):  # another session may append while this one trims
+                with open(f, "a", encoding="utf-8") as fh:
+                    fh.write(line + "\n")
+                lines = f.read_text(encoding="utf-8").splitlines(keepends=True)
+                if len(lines) > SKIPS_KEEP:
+                    _write_atomic(f, "".join(lines[-SKIPS_KEEP:]))
         except (OSError, redact.SecretRefused):
             pass
 
@@ -183,16 +254,16 @@ class Store:
         """From the lessons that apply, ranked, take up to `limit` that `agent` has not been shown yet, record
         them as shown, and return them cleaned of secrets. `agent` is the subagent's id, or None for the main
         agent: a subagent starts with an empty context, so it is told again what the main agent was told.
-        The record is .state/shown.json and is gone after any session start (compaction included), so
-        lessons come back once their text has left the context. Hooks of parallel tool calls run at the same
-        time: the record is read and written under a lock, so one lesson is shown once."""
+        The record is the session's shown.json and is gone after any start of that session (compaction
+        included), so lessons come back once their text has left the context. Hooks of parallel tool calls run
+        at the same time: the record is read and written under a lock, so one lesson is shown once."""
         if not ranked:
             return []
-        self.ensure()
+        self.ensure_session()
         key = agent or "main"
-        with _locked(self.state_dir / "shown.lock"):
+        with _locked(self.session_dir / "shown.lock"):
             try:
-                record = json.loads((self.state_dir / "shown.json").read_text())
+                record = json.loads((self.session_dir / "shown.json").read_text())
             except (OSError, ValueError):
                 record = {}
             if not isinstance(record, dict):
@@ -212,7 +283,7 @@ class Store:
                     continue
             if seen != before:
                 record[key] = seen
-                _write_atomic(self.state_dir / "shown.json", json.dumps(record))
+                _write_atomic(self.session_dir / "shown.json", json.dumps(record))
         return out
 
     # --- lessons --------------------------------------------------------------------------------

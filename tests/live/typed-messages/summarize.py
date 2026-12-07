@@ -45,9 +45,11 @@ check(("scheduled", "session_crons") in kinds, "the scheduled run has a skip rec
 check(all(s.get("time") and s.get("session_id") and s.get("prompt_id") for s in skips), "every skip has time, session and prompt id")
 skipped_ids = {s["prompt_id"] for s in skips}
 
-turn = json.loads((store / ".state" / "turn.json").read_text()) if (store / ".state" / "turn.json").exists() else None
-check(turn is not None and turn["prompt_id"] not in skipped_ids and turn["prompt"].startswith("Do these in order"),
-      "the current turn is still the typed message", f"turn={turn and turn.get('prompt', '')[:80]!r}")
+turns = sorted(store.glob(".state/*/turn.json"), key=lambda f: f.stat().st_mtime)  # gone if SessionEnd ran (#40)
+turn = json.loads(turns[-1].read_text()) if turns else None
+check(turn is None or (turn["prompt_id"] not in skipped_ids and turn["prompt"].startswith("Do these in order")),
+      "the current turn is still the typed message (or gone with the ended session)",
+      f"turn={turn and turn.get('prompt', '')[:80]!r}")
 check(not any("nsit add" in t for t in hook_texts("UserPromptSubmit")), "no nudge on any message")
 check(not any('"block"' in t for t in hook_texts("Stop")), "no send-back at any Stop")
 drafts = sorted((store / "drafts").glob("*.md")) if (store / "drafts").is_dir() else []
@@ -57,7 +59,7 @@ check(len(lessons) == 1, "no new lesson (only the one that was there)", str([p.n
 text = lessons[0].read_text() if lessons else ""
 check('violations: 0' in text or 'violations' not in text, "no violation counted on the never-push-to-main lesson")
 check('mode: "block"' in text, "the lesson did not change mode", text.split("---")[1] if "---" in text else "")
-judged = sorted(p.name for p in (store / ".state").glob("judge-*.json")) if (store / ".state").is_dir() else []
+judged = sorted(p.name for p in store.glob(".state/*/judge-*.json"))
 check(not any(i in n for n in judged for i in skipped_ids), "no judge ran for a message that was not typed", str(judged))
 log = store / "log.jsonl"
 actions = [json.loads(x).get("action") for x in log.read_text().splitlines()] if log.exists() else []

@@ -48,6 +48,9 @@ def main(argv, stdin, stdout, stderr):
     if links:  # off (ADR 0011): nothing in the store is read or written
         stderr.write(render.store_off(links) + "\n")
         return 1
+    # The turn is the session's own: SessionStart puts NSIT_SESSION in the env file Claude's Bash tool sources.
+    # Unset (the person's own terminal, or the file not applied), it is the session that spoke last.
+    store = store.for_session(os.environ.get("NSIT_SESSION") or store.newest_session())
     if cmd == "add":
         return add(store, args, stdin, stdout, stderr)
     if cmd == "list":

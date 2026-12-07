@@ -192,9 +192,9 @@ class ReadOnlyAndSafe(SubagentStartTest):
     def test_it_adds_nothing_to_the_shown_record(self):
         self.record(CENTS)
         state = self.project.store / ".state"
-        before = {f.name: f.read_bytes() for f in state.iterdir()} if state.is_dir() else {}
+        before = {f: f.read_bytes() for f in state.rglob("*") if f.is_file()}
         self.subagent()
-        after = {f.name: f.read_bytes() for f in state.iterdir()} if state.is_dir() else {}
+        after = {f: f.read_bytes() for f in state.rglob("*") if f.is_file()}
         self.assertEqual(after, before)
 
     def test_every_subagent_gets_them_again(self):

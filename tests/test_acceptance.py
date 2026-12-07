@@ -504,7 +504,7 @@ class Plumbing(Scenario):
                      ".claude/nsit/lessons/archive/" + self.archived()[0].name,
                      ".claude/nsit/log.jsonl", ".claude/nsit/.gitignore", ".claude/nsit/.gitattributes"]
         scratch = [".claude/nsit/drafts/" + self.project.draft_files()[0].name, ".claude/nsit/failures.json",
-                   ".claude/nsit/remarks.json", ".claude/nsit/.state/turn.json"]
+                   ".claude/nsit/remarks.json", self.project.turn_file().relative_to(self.project.root).as_posix()]
         for rel in committed:
             with self.subTest(rel=rel):
                 self.assertTrue((self.project.root / rel).exists(), rel)
@@ -543,13 +543,13 @@ class Plumbing(Scenario):
             snap()
         self.assertGreaterEqual(len(self.project.log()), 4)
 
-    def test_session_scratch_is_cleared_at_every_session_start(self):
+    def test_session_scratch_is_gone_when_the_session_ends(self):
         s = self.everything()
         state = self.project.store / ".state"
-        self.assertTrue(any(state.iterdir()))
-        Session(self.project).start()
-        self.assertEqual(sorted(f.name for f in state.iterdir() if not f.name.endswith(".lock")), [])
-        self.assertIsNotNone(s)
+        self.assertTrue((state / s.id).is_dir())
+        s.end()
+        shared = ("skipped.jsonl", "skipped.lock", "lessons.lock")  # every session's
+        self.assertEqual(sorted(f.name for f in state.iterdir() if f.name not in shared), [])
 
     def test_the_plugin_needs_only_the_python_standard_library(self):
         sources = list((PLUGIN / "lib").rglob("*.py")) + [PLUGIN / "hooks" / "dispatch.py", PLUGIN / "bin" / "nsit"]

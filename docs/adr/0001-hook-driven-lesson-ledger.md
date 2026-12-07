@@ -1,6 +1,6 @@
 # Hook-driven lesson ledger, stored in the project
 
-The plugin keeps one file per lesson under `.claude/nsit/lessons/`, committed with the project, and uses hooks to detect, inject and enforce lessons. Per-session scratch lives in a gitignored `.claude/nsit/.state/`.
+The plugin keeps one file per lesson under `.claude/nsit/lessons/`, committed with the project, and uses hooks to detect, inject and enforce lessons. Per-session scratch lives in a gitignored `.claude/nsit/.state/`, one folder per session (#40).
 
 ## Considered Options
 

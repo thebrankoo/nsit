@@ -182,7 +182,7 @@ class Drafts(PluginTest):
 
     def test_a_remark_is_not_lost_when_the_session_ends_without_stop(self):
         self.s.say(REMARK)
-        Session(self.project).start()
+        self.s.end()
         self.assertEqual(len(self.project.draft_files()), 1)
 
     def test_a_draft_holds_no_secret(self):

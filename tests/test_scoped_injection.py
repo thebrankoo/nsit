@@ -153,7 +153,7 @@ class TaskScope(ScopedLessonTest):
         self.record(CHECKOUT)
         self.s.say("btw checkout is server side")
         self.assertEqual(self.project.nsit("list").code, 0)
-        turn = json.loads((self.project.store / ".state" / "turn.json").read_text())
+        turn = self.project.turn(self.s)
         self.assertEqual(turn["prompt"], "btw checkout is server side")
 
     def test_a_lesson_scoped_by_path_and_task_comes_for_either(self):
@@ -255,7 +255,7 @@ class ShownOnce(ScopedLessonTest):
     def test_the_record_is_session_scratch(self):
         self.record(BILLING)
         self.s.read("src/billing/fees.js")
-        self.assertTrue(self.project.git_ignored(".claude/nsit/.state/shown.json"))
+        self.assertTrue(self.project.git_ignored(f".claude/nsit/.state/{self.s.id}/shown.json"))
 
     def test_parallel_reads_show_it_once(self):
         # Claude reads a batch of files in parallel: the hooks run at the same time
@@ -268,7 +268,7 @@ class ShownOnce(ScopedLessonTest):
     def test_nothing_is_written_when_nothing_is_shown(self):
         self.record(BILLING)
         self.s.read("src/shipping/x.js")
-        self.assertFalse((self.project.store / ".state" / "shown.json").exists())
+        self.assertFalse((self.project.store / ".state" / self.s.id / "shown.json").exists())
 
 
 class QuietWhenThereIsNothingToSay(PluginTest):

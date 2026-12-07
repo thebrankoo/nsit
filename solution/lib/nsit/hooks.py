@@ -13,7 +13,7 @@ from . import drafts, ending, enforce, failures, ids, judge, origin, patterns, s
 from . import lesson as lessonfmt
 from . import redact, remarks, render, scope
 from .approve import is_exact_nsit
-from .store import Store, now, root_for_hook
+from .store import CRONS, Store, now, root_for_hook
 
 GATED_MODES = ("gate", "block")  # a block-mode lesson that an action does not break is still shown once, like a gate one
 ALWAYS_ON_WARN = 8  # more always-on lessons than this crowd every session
@@ -31,7 +31,7 @@ def main(stdin, stdout):
     root = root_for_hook(payload)
     if handler is None or root is None:
         return
-    store = Store(root)
+    store = Store(root, payload.get("session_id"))
     links = store.symlinks()
     if links:  # off for this run (ADR 0011): only session start speaks, and it touches nothing
         if handler is session_start:
@@ -77,14 +77,20 @@ def _inject(event, kind, payload, store, matches, lessons=None):
 
 
 def session_start(payload, store):
+    # Only this session's folder is cleared: another session open in the same project keeps its own.
     # Compaction happens mid-session: keep the current turn so a lesson recorded right after it still gets
-    # the person's words. Every other session start clears .state/ completely.
-    keep = ()
+    # the person's words. Every other start (startup, resume, clear) drops the folder.
+    drafts.flush(store)  # a flagged remark whose turn never reached Stop must not die with the folder
     if payload.get("source") == "compact":
-        keep = ("turn.json", *(f.name for f in judge.verdict_files(store)), *store.cron_files())
-    drafts.flush(store)  # a flagged remark whose turn never reached Stop must not die with .state/
-    store.clear_state(keep=keep)
-    _put_cli_on_path()
+        store.empty_session(keep=("turn.json", CRONS, *(f.name for f in judge.verdict_files(store))))
+    else:
+        store.delete_session()
+    store.ensure()
+    try:  # housekeeping: the rest of session start still comes if it fails
+        _sweep(store)
+    except Exception:
+        pass
+    _write_env_file(payload.get("session_id"))
     try:  # first: everything after it looks lessons up by id
         renumbered = ids.renumber(store)
     except Exception:  # the lessons apply as they are; the rest of session start still comes (as _stale_report)
@@ -128,6 +134,28 @@ def session_start(payload, store):
     if warnings:
         out["systemMessage"] = "\n".join(warnings)
     return out
+
+
+def session_end(payload, store):
+    """The session ended (the person quit, or /clear started a new one): keep its unrecorded flagged remark as
+    a draft, then delete its folder."""
+    drafts.flush(store)
+    store.delete_session()
+
+
+def _sweep(store):
+    """Delete the folders of other sessions that nothing has touched for a day (a session that crashed, or
+    ended without SessionEnd), each after its pending flagged remark is kept as a draft. The files the layout
+    before #40 left at the top of .state/ go the same way, at once."""
+    old = store.legacy_files()
+    if old:
+        drafts.flush(store.legacy())
+        for f in old:
+            f.unlink(missing_ok=True)
+    for session in store.idle_sessions():
+        other = store.for_session(session)
+        drafts.flush(other)
+        other.delete_session()
 
 
 def _is_active_always_on(fm):
@@ -176,10 +204,9 @@ def user_prompt_submit(payload, store):
     # so a miss costs nothing but a rare wrong source, and a false alarm would lose a real lesson. A message
     # that was not typed gets the task-scoped lessons that match its text and nothing else: it must not close
     # out the pending typed turn, so no flush, no new turn, no judge, no nudge, no repeated correction.
-    sid = payload.get("session_id")
-    not_typed = origin.classify(prompt, payload.get("source"), store.read_crons(sid) if isinstance(sid, str) else None)
+    not_typed = origin.classify(prompt, payload.get("source"), store.read_crons())
     if not_typed:
-        store.record_skip(sid, payload.get("prompt_id"), *not_typed)
+        store.record_skip(payload.get("session_id"), payload.get("prompt_id"), *not_typed)
         return _inject("UserPromptSubmit", "tasks", payload, store,
                        lambda fm: scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt))
     drafts.flush(store)  # the previous turn, if it ended without a lesson or a skip (an interrupt, say)
@@ -272,11 +299,11 @@ def _returning(payload, store, turn, remark_id):
 
 
 def _keep_scheduled_prompts(payload, store):
-    sid = payload.get("session_id")
     crons = origin.scheduled_prompts(payload.get("session_crons"))
-    if crons is not None and isinstance(sid, str):  # a Stop without the field leaves the list as it was
+    # A Stop without the field leaves the list as it was; one without a session id has no session to keep it for.
+    if crons is not None and isinstance(payload.get("session_id"), str):
         try:
-            store.write_crons(sid, crons)
+            store.write_crons(crons)
         except OSError:
             pass
 
@@ -481,6 +508,7 @@ def _gate(tool, payload, store, lessons):
 
 HANDLERS = {
     "SessionStart": session_start,
+    "SessionEnd": session_end,
     "SubagentStart": subagent_start,
     "UserPromptSubmit": user_prompt_submit,
     "PreToolUse": pre_tool_use,
@@ -491,16 +519,21 @@ HANDLERS = {
 }
 
 
-def _put_cli_on_path():
-    """Fallback in case Claude Code does not put the plugin's bin/ on the Bash PATH itself."""
+def _write_env_file(session_id):
+    """Lines for the session's Bash tool, which sources CLAUDE_ENV_FILE before each command. The file is the
+    session's own (~/.claude/session-env/<session_id>/, see docs/research/session-env.md), so NSIT_SESSION
+    tells `nsit add` which session's turn is its own. PATH is a fallback in case Claude Code does not put the
+    plugin's bin/ on the Bash PATH itself."""
     env_file = os.environ.get("CLAUDE_ENV_FILE")
     if not env_file:
         return
-    line = f"export PATH={shlex.quote(BIN_DIR)}:\"$PATH\"\n"
+    lines = [f"export PATH={shlex.quote(BIN_DIR)}:\"$PATH\"\n"]
+    if isinstance(session_id, str) and session_id:
+        lines.append(f"export NSIT_SESSION={shlex.quote(session_id)}\n")
     try:
         with open(env_file, "a+", encoding="utf-8") as fh:
             fh.seek(0)
-            if line not in fh.read():
-                fh.write(line)
+            have = fh.read()
+            fh.write("".join(line for line in lines if line not in have))
     except OSError:
         pass

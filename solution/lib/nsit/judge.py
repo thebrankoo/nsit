@@ -1,7 +1,7 @@
 """The background judge (ADR 0004): a cheap model reads the person's message and says whether it holds a lesson.
 
 Phrase patterns miss lessons said in passing. UserPromptSubmit starts the judge as a detached process on the
-redacted message and goes on without it; the judge writes its verdict to `.claude/nsit/.state/judge-<prompt_id>.json`
+redacted message and goes on without it; the judge writes its verdict to `.claude/nsit/.state/<session>/judge-<prompt_id>.json`
 and Stop reads it when it comes to decide. A judge that is slow, failed, off or offline leaves no verdict, and
 Stop then goes on the high-precision phrase patterns alone.
 
@@ -101,8 +101,8 @@ def start(store, prompt_id, prompt, earlier=()):
             message = message[:MESSAGE_MAX].rstrip() + "…"
         earlier = [(rid, words) for rid, words in earlier if not _unsafe(words)]
         text = build_prompt(message, [words for _, words in earlier])
-        store.ensure()
-        job = json.dumps({"out": str(verdict_file(store.state_dir, prompt_id)), "root": str(store.root),
+        store.ensure_session()
+        job = json.dumps({"out": str(verdict_file(store.session_dir, prompt_id)), "root": str(store.root),
                           "prompt_id": str(prompt_id),
                           "prompt": text, "remarks": [rid for rid, _ in earlier]})
         child = subprocess.Popen([sys.executable, "-I", "-c", _BOOT, _LIB], stdin=subprocess.PIPE,
@@ -124,13 +124,14 @@ def _unsafe(words):
 
 
 def verdict_files(store):
-    """The verdicts kept in .state/, one file per prompt_id."""
-    return list(store.state_dir.glob("judge-*.json")) if store.state_dir.is_dir() else []
+    """The verdicts kept in this session's folder, one file per prompt_id."""
+    return list(store.session_dir.glob("judge-*.json")) if store.session_dir.is_dir() else []
 
 
 def forget_other_turns(store, prompt_id):
-    """Remove the verdicts of earlier turns (the new turn's own, if it is there already, stays)."""
-    keep = verdict_file(store.state_dir, prompt_id).name if prompt_id else None
+    """Remove the verdicts of this session's earlier turns (the new turn's own, if it is there already, stays).
+    Another session's verdicts are its own: one may still be on its way."""
+    keep = verdict_file(store.session_dir, prompt_id).name if prompt_id else None
     for f in verdict_files(store):
         if f.name != keep:
             f.unlink(missing_ok=True)
@@ -204,7 +205,7 @@ def _kill(proc):
 
 
 def _write(path, record):
-    path = Path(path)  # no mkdir: if .state/ was cleared meanwhile (a new session), the verdict is not wanted
+    path = Path(path)  # no mkdir: if the session's folder was cleared meanwhile, the verdict is not wanted
     tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(record), encoding="utf-8")
     tmp.replace(path)
@@ -218,7 +219,7 @@ def _record(store, turn):
     if not prompt_id:
         return None
     try:
-        record = json.loads(verdict_file(store.state_dir, prompt_id).read_text(encoding="utf-8"))
+        record = json.loads(verdict_file(store.session_dir, prompt_id).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(record, dict) or record.get("prompt_id") != str(prompt_id):
