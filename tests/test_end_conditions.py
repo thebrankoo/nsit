@@ -5,7 +5,7 @@ import subprocess
 import sys
 import unittest
 
-from harness import PLUGIN, PluginTest, Result, Session, lesson
+from harness import PLUGIN, PluginTest, Result, Session, lesson, split_listing
 
 GIT = ["git", "-c", "user.email=test@example.invalid", "-c", "user.name=test"]
 BRANCH = "feature/redesign"
@@ -47,7 +47,8 @@ class EndTest(PluginTest):
         return sorted(d.glob("*.md")) if d.is_dir() else []
 
     def listing(self):
-        return self.project.nsit("list").out
+        """`nsit list` without its Ended section: the lessons that still apply."""
+        return split_listing(self.project.nsit("list").out)[0]
 
 
 class BranchMerged(EndTest):

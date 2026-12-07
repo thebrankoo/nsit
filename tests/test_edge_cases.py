@@ -554,11 +554,99 @@ class OddMessages(Edge):
 
 
 class Listing(Edge):
-    @unittest.expectedFailure  # #28 finding: spec story 75 says `nsit list` shows ended lessons too; it shows none
+    """Story 75: `nsit list` shows active, drafts, stale and ended lessons. Fixed in #32: an "Ended" section lists
+    the archive last, newest first, one short line each with the reason, at most LIST_ENDED then a count."""
+
+    def ended_section(self, out):
+        return harness.split_listing(out)[1]
+
+    def end(self, lesson_id, reason, when):
+        r = self.project.nsit("end", lesson_id, "--because", reason, env={"NSIT_NOW": when})
+        self.assertEqual(r.code, 0, r)
+
     def test_nsit_list_shows_ended_lessons_as_well(self):
         self.record(lesson(rule="A rule that ended.", scope={"always": True}))
         self.project.nsit("end", "L-0001", "--because", "the migration is done")
         self.assertIn("A rule that ended.", self.project.nsit("list").out)
+
+    def test_an_ended_lesson_is_listed_with_its_reason_and_not_as_active(self):
+        self.record(lesson(rule="A rule that ended.", scope={"always": True}))
+        self.end("L-0001", "the migration is done", "2026-12-01T10:00:00Z")
+        out = self.project.nsit("list").out
+        self.assertTrue(out.startswith("No active lessons.\n"), out)
+        self.assertIn("L-0001 A rule that ended. (the migration is done)", self.ended_section(out))
+
+    def test_a_superseded_lesson_is_listed_with_the_lesson_that_replaced_it(self):
+        self.record(lesson(rule="Use pnpm to install packages.", why="the lock file is pnpm's"))
+        r = self.session().add(lesson(rule="Use npm to install packages.", why="we moved back"), "--supersedes", "L-0001")
+        self.assertEqual(r.code, 0, r)
+        section = self.ended_section(self.project.nsit("list").out)
+        self.assertIn("L-0001 Use pnpm to install packages. (superseded by L-0002)", section)
+        self.assertNotIn("L-0002", section.replace("superseded by L-0002", ""))
+
+    def test_newest_first(self):
+        for n in (1, 2, 3):
+            self.record(lesson(rule=f"Rule {n}.", why=f"why {n}", scope={"paths": [f"dir{n}/**"]}), "--distinct")
+        self.end("L-0002", "second", "2026-12-01T10:00:00Z")
+        self.end("L-0001", "first", "2026-12-03T10:00:00Z")
+        self.end("L-0003", "third", "2026-12-02T10:00:00Z")
+        ids = [line.split()[0] for line in self.ended_section(self.project.nsit("list").out).splitlines()[1:]]
+        self.assertEqual(ids, ["L-0001", "L-0003", "L-0002"])
+
+    def test_at_most_ten_then_a_count_of_the_rest(self):
+        self.record(lesson(rule="A rule that ended.", scope={"always": True}))
+        self.end("L-0001", "done", "2026-12-01T10:00:00Z")
+        archive = self.project.store / "lessons" / "archive"
+        (src,) = archive.glob("*.md")
+        text = src.read_text()
+        for n in range(2, 15):  # 14 archived lessons in all, the copies ended later than the original
+            (archive / f"L-{n:04d}-copy.md").write_text(
+                text.replace('"L-0001"', f'"L-{n:04d}"').replace("2026-12-01T10", f"2026-12-{n:02d}T10"))
+        lines = self.ended_section(self.project.nsit("list").out).splitlines()
+        self.assertEqual(len(lines), 1 + 10 + 1, lines)
+        self.assertEqual(lines[1].split()[0], "L-0014")
+        self.assertEqual(lines[-1], "and 4 more in .claude/nsit/lessons/archive/")
+
+    def test_no_archive_or_an_empty_one_leaves_the_listing_as_it_was(self):
+        self.record(lesson(rule="A rule that holds.", scope={"always": True}))
+        before = self.project.nsit("list").out
+        self.assertNotIn("Ended", before)
+        (self.project.store / "lessons" / "archive").mkdir(exist_ok=True)
+        self.assertEqual(self.project.nsit("list").out, before)
+
+    def test_a_hand_edited_archive_file_does_not_break_the_listing(self):
+        self.record(lesson(rule="A rule that ended.", scope={"always": True}))
+        self.end("L-0001", "done", "2026-12-01T10:00:00Z")
+        (f,) = (self.project.store / "lessons" / "archive").glob("*.md")
+        text = f.read_text()
+        ended = next(line for line in text.splitlines() if line.startswith("ended:"))
+        f.write_text(text.replace(ended, 'ended: "done by hand"')
+                     .replace('rule: "A rule that ended."', 'rule: "A rule\\nthat ended."'))
+        r = self.project.nsit("list")
+        self.assertEqual((r.code, r.err), (0, ""), r)
+        self.assertIn("L-0001 A rule that ended. (", self.ended_section(r.out))
+
+    def test_an_archive_file_that_cannot_be_read_is_still_counted(self):
+        self.record(lesson(rule="A rule that ended.", scope={"always": True}))
+        self.end("L-0001", "done", "2026-12-01T10:00:00Z")
+        archive = self.project.store / "lessons" / "archive"
+        (src,) = archive.glob("*.md")
+        text = src.read_text()
+        for n in range(2, 12):  # 11 readable in all
+            (archive / f"L-{n:04d}-copy.md").write_text(text.replace('"L-0001"', f'"L-{n:04d}"'))
+        broken = archive / "L-0012-broken.md"
+        broken.write_text(text.replace('"L-0001"', '"L-0012"'))
+        broken.chmod(0)
+        self.addCleanup(broken.chmod, 0o644)
+        lines = self.ended_section(self.project.nsit("list").out).splitlines()
+        self.assertEqual(lines[-1], "and 2 more in .claude/nsit/lessons/archive/")
+
+    def test_a_long_rule_or_reason_still_makes_one_short_line(self):
+        self.record(lesson(rule="Keep this rule " + "very " * 50 + "long.", scope={"always": True}))
+        self.end("L-0001", "because " + "of this and that " * 20, "2026-12-01T10:00:00Z")
+        (line,) = self.ended_section(self.project.nsit("list").out).splitlines()[1:]
+        self.assertLessEqual(len(line), 160, line)
+        self.assertTrue(line.startswith("L-0001 Keep this rule very"), line)
 
 
 if __name__ == "__main__":

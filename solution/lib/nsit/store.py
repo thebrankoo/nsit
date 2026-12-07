@@ -238,6 +238,20 @@ class Store:
         and never rewrites it."""
         return [(f, fm) for f, fm, problems in self._read_lessons() if not problems]
 
+    def archived(self):
+        """[(path, frontmatter)] for every file in lessons/archive/ (ended or superseded lessons), newest first by
+        the time it ended. Only `nsit list` reads them: archived lessons are never shown to Claude as lessons. A
+        file that can't be read, or has no id, comes last with None for its frontmatter, so it is still counted."""
+        read, unread = [], []
+        for f in sorted(self.archive_dir.glob("*.md")) if self.archive_dir.is_dir() else []:
+            try:
+                fm, _ = lessonfmt.read(f.read_text())
+            except (OSError, ValueError):
+                fm = None
+            (read if fm and fm.get("id") else unread).append((f, fm if fm and fm.get("id") else None))
+        read.sort(key=lambda item: (lessonfmt.ended_time(item[1]), str(item[1]["id"])), reverse=True)
+        return read + unread
+
     def unreadable(self):
         """[(path, name, problems)] of the lessons held back because a line can't be read or is missing (the
         glossary's Unreadable): the file, the lesson's id (or its file name when the id line is the problem), and

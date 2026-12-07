@@ -22,7 +22,8 @@ USAGE = """usage: nsit <command>
   nsit end <id> --because "..."
                         end a lesson (L-0001) whose end condition has come true: it is archived with the reason.
                         Run by Claude, it ends only a remind lesson: a gate or block lesson only the person lifts
-  nsit list             show the active lessons and the drafts
+  nsit list             show the active lessons, the stale and unreadable ones, the drafts, and the
+                        last 10 ended or superseded ones (newest first, with the reason)
   nsit fix-instructions
                         list the lines of CLAUDE.md and .claude/rules/ that a lesson contradicts, that name a path
                         that moved, or that repeat another line. It changes nothing: you fix each line in place with
@@ -402,6 +403,7 @@ def _refuse(stderr, e, who="nsit add"):
 
 
 LIST_RULE, LIST_WHERE = 80, 60  # characters of a rule, and of where it applies, on one line of `nsit list`
+LIST_ENDED, LIST_REASON = 10, 60  # archived lessons listed (the rest are counted), and characters of the reason
 
 
 def list_(store, stdout):
@@ -429,4 +431,19 @@ def list_(store, stdout):
         stdout.write("Drafts (remarks that looked like lessons and were never recorded):\n")
         for fm in pending:
             stdout.write(f"{fm['id']} \"{render.clip(fm.get('words') or '', LIST_RULE)}\"\n")
+    archived = store.archived()
+    if archived:
+        stdout.write("Ended (archived, newest first; they no longer apply):\n")
+        shown = [fm for _, fm in archived if fm][:LIST_ENDED]
+        for fm in shown:
+            stdout.write(f"{_one_line(fm['id'], 20)} {_one_line(fm.get('rule'), LIST_RULE)} "
+                         f"({_one_line(lessonfmt.ended_reason(fm), LIST_REASON)})\n")
+        if len(archived) > len(shown):
+            where = store.archive_dir.relative_to(store.root).as_posix()
+            stdout.write(f"and {len(archived) - len(shown)} more in {where}/\n")
     return 0
+
+
+def _one_line(value, n):
+    """A value from a lesson file, on one line and cut to n characters, whatever a hand edit put there."""
+    return render.clip(" ".join(str(value or "").split()), n)
