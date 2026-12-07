@@ -9,12 +9,14 @@
     .state/                  scratch, gitignored: the messages that were not typed, without their text
                              (skipped.jsonl), the locks, and one folder per session:
     .state/<session>/        that session's current turn (turn.json), the judge's verdicts (judge-*.json),
-                             which lessons each agent was shown (shown.json, shown.lock), the hashes of its
-                             scheduled prompts (crons.json) and the instruction lines already reported. Two
+                             which lessons each agent was shown, by id and a fingerprint of what it was
+                             told (shown.json, shown.lock), the hashes of its scheduled prompts (crons.json)
+                             and the instruction lines already reported. Two
                              sessions open in one project each keep their own. A session start clears its own
                              folder (compaction keeps the turn, verdicts and crons), a session end deletes it,
                              and a folder left untouched for a day is swept at the next session start.
 """
+import hashlib
 import json
 import os
 import re
@@ -85,6 +87,13 @@ def session_folder(session_id):
     """The name of a session's folder in .state/: its id made safe to use as a file name."""
     name = re.sub(r"[^A-Za-z0-9_-]", "_", session_id)[:80] if isinstance(session_id, str) else ""
     return name or NO_SESSION
+
+
+def _fingerprint(fm):
+    """What an agent is told about a lesson, as a short hash: its rule, mode and scope. The "shown" record keeps
+    it beside the id, so a lesson changed since it was shown is shown again."""
+    told = json.dumps([fm.get("rule"), fm.get("mode"), fm.get("scope")], sort_keys=True, default=str)
+    return hashlib.sha256(told.encode("utf-8")).hexdigest()[:16]
 
 
 class Store:
@@ -285,8 +294,10 @@ class Store:
         them as shown, and return them cleaned of secrets. `agent` is the subagent's id, or None for the main
         agent: a subagent starts with an empty context, so it is told again what the main agent was told.
         The record is the session's shown.json and is gone after any start of that session (compaction
-        included), so lessons come back once their text has left the context. Hooks of parallel tool calls run
-        at the same time: the record is read and written under a lock, so one lesson is shown once."""
+        included), so lessons come back once their text has left the context. It keeps each lesson's id with a
+        fingerprint of what the agent was told (rule, mode, scope): a lesson another session changed since counts
+        as not shown yet, and is shown once more. Hooks of parallel tool calls run at the same time: the record
+        is read and written under a lock, so one lesson is shown once."""
         if not ranked:
             return []
         self.ensure_session()
@@ -298,15 +309,16 @@ class Store:
                 record = {}
             if not isinstance(record, dict):
                 record = {}
-            before = record.get(key) if isinstance(record.get(key), list) else []
-            seen = list(before)
+            before = record.get(key) if isinstance(record.get(key), dict) else {}  # an older list of ids counts as empty
+            seen = dict(before)
             out = []
             for path, fm in ranked:
                 if len(out) >= limit:
                     break
-                if fm.get("id") in seen:
+                prints = _fingerprint(fm)
+                if seen.get(fm.get("id")) == prints:
                     continue
-                seen.append(fm.get("id"))  # a lesson that can't be made safe is not retried either
+                seen[fm.get("id")] = prints  # a lesson that can't be made safe is not retried either
                 try:
                     out.append(self.scrub(path, fm))
                 except redact.SecretRefused:

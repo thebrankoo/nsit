@@ -337,7 +337,6 @@ class ChangesFromAnotherSession(RaceTest):
     """R4 and R5: not timing races but stale views. Each session keeps its own record of what it was shown, so a
     lesson changed or recorded in another session does not reach this one."""
 
-    @unittest.expectedFailure  # R4: the shown record keeps only ids, so the new text is never shown here
     def test_a_lesson_updated_in_another_session_is_shown_again_here(self):
         a, b = Session(self.project), Session(self.project)
         a.start()
@@ -351,6 +350,34 @@ class ChangesFromAnotherSession(RaceTest):
                          scope={"paths": ["src/billing/**"]}), "--update", "L-0001")
         self.assertEqual(r.code, 0, r)
         self.assertIn("never parseFloat", a.read("src/billing/tax.js").context() or "")
+
+    def test_a_gate_lesson_that_moved_up_a_mode_in_another_session_stops_the_next_edit_here_once(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        a.say("billing code keeps money in cents")
+        self.assertEqual(a.add(lesson(rule="Billing code keeps money in cents.",
+                                      scope={"paths": ["src/billing/**"]})).code, 0)
+        self.project.set_mode("L-0001", "gate")
+        (self.project.root / "src/billing").mkdir(parents=True)
+        (self.project.root / "src/billing/fees.js").write_text("old\n")
+        self.assertIn('"deny"', a.pre_edit("src/billing/fees.js").out)  # the gate stops the first edit
+        self.assertEqual(a.pre_edit("src/billing/fees.js").out, "")      # the retry passes
+        b.start()
+        path = next(f for f in self.project.lesson_files() if f.name.startswith("L-0001"))
+        path.write_text(path.read_text().replace('mode: "gate"', 'mode: "block"', 1))  # B's escalation
+        self.assertIn('"deny"', a.pre_edit("src/billing/fees.js").out)
+        self.assertEqual(a.pre_edit("src/billing/fees.js").out, "")
+
+    def test_a_lesson_that_did_not_change_is_shown_once_here(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        a.say("billing code keeps money in cents")
+        self.assertEqual(a.add(lesson(rule="Billing code keeps money in cents.",
+                                      scope={"paths": ["src/billing/**"]})).code, 0)
+        self.assertIn("cents", a.read("src/billing/fees.js").context() or "")
+        b.start()  # another session starts and reads: nothing about the lesson changed
+        b.read("src/billing/fees.js")
+        self.assertFalse(a.read("src/billing/tax.js").context())
 
     @unittest.expectedFailure  # R5: always-on lessons are shown only at session and subagent start
     def test_an_always_on_lesson_recorded_in_another_session_reaches_this_one(self):
