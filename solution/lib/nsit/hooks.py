@@ -76,6 +76,19 @@ def _inject(event, kind, payload, store, matches, lessons=None):
     return _context(event, render.injection(kind, shown)) if shown else None
 
 
+def _inject_for_message(payload, store, prompt, lessons=None):
+    """What a message brings up: the lessons for its task, and the always-on lessons this agent was not told yet
+    or was told differently (another session recorded, updated or escalated one since the session started).
+    One list, so the cap holds for both: at most INJECT_MAX in all, most enforced first."""
+    ranked = _ranked(store, lambda fm: _is_active_always_on(fm)
+                     or scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt), lessons)
+    shown = store.show_once(_agent(payload), ranked, render.INJECT_MAX)
+    parts = [render.injection(kind, group) for kind, group in
+             (("always", [fm for fm in shown if lessonfmt.is_always_on(fm)]),
+              ("tasks", [fm for fm in shown if not lessonfmt.is_always_on(fm)])) if group]
+    return _context("UserPromptSubmit", "\n".join(parts)) if parts else None
+
+
 def session_start(payload, store):
     # Only this session's folder is cleared: another session open in the same project keeps its own.
     # Compaction happens mid-session: keep the current turn so a lesson recorded right after it still gets
@@ -106,6 +119,7 @@ def session_start(payload, store):
         store.rerender(path, fm)
         if _is_active_always_on(fm):
             always_on.append(fm)
+    store.mark_shown(None, always_on)  # told now: a message later shows only what is new or changed since
     text = render.session_start(always_on)
     if skipped:
         text += ("\n[nsit] Left out because a field looks like a secret: " + ", ".join(skipped)
@@ -201,13 +215,12 @@ def user_prompt_submit(payload, store):
     # Only a typed message teaches (ADR 0009, signals and their order in origin.py). When in doubt it is typed:
     # a message Claude Code started on its own is told apart only by signals that are undocumented or missing,
     # so a miss costs nothing but a rare wrong source, and a false alarm would lose a real lesson. A message
-    # that was not typed gets the task-scoped lessons that match its text and nothing else: it must not close
+    # that was not typed gets the lessons for its text and the new always-on ones, nothing else: it must not close
     # out the pending typed turn, so no flush, no new turn, no judge, no nudge, no repeated correction.
     not_typed = origin.classify(prompt, payload.get("source"), store.read_crons())
     if not_typed:
         store.record_skip(payload.get("session_id"), payload.get("prompt_id"), *not_typed)
-        return _inject("UserPromptSubmit", "tasks", payload, store,
-                       lambda fm: scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt))
+        return _inject_for_message(payload, store, prompt)
     drafts.flush(store)  # the previous turn, if it ended without a lesson or a skip (an interrupt, say)
     judge.forget_other_turns(store, payload.get("prompt_id"))  # after the flush: it reads that turn's verdict
     matched = patterns.flag(prompt)
@@ -221,8 +234,7 @@ def user_prompt_submit(payload, store):
     earlier = [(r["id"], r["words"]) for r in remarks.all_remarks(store)]  # so a returning remark is noticed
     judge.start(store, payload.get("prompt_id"), prompt, earlier)  # detached: nothing here waits for it
     lessons = store.lessons()  # read once for both steps below
-    out = _inject("UserPromptSubmit", "tasks", payload, store,
-                  lambda fm: scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt), lessons)
+    out = _inject_for_message(payload, store, prompt, lessons)
     again = _repeated_corrections(store, prompt, matched, lessons)
     if again:
         text = render.repeated(again)

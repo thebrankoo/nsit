@@ -333,6 +333,9 @@ class SessionsStartingTogether(RaceTest):
         self.assertEqual(self.project.draft_files(), [])
 
 
+INJECT_MAX = 5  # render.INJECT_MAX: the most lessons one message adds
+
+
 class ChangesFromAnotherSession(RaceTest):
     """R4 and R5: not timing races but stale views. Each session keeps its own record of what it was shown, so a
     lesson changed or recorded in another session does not reach this one."""
@@ -379,7 +382,6 @@ class ChangesFromAnotherSession(RaceTest):
         b.read("src/billing/fees.js")
         self.assertFalse(a.read("src/billing/tax.js").context())
 
-    @unittest.expectedFailure  # R5: always-on lessons are shown only at session and subagent start
     def test_an_always_on_lesson_recorded_in_another_session_reaches_this_one(self):
         a, b = Session(self.project), Session(self.project)
         a.start()
@@ -391,6 +393,47 @@ class ChangesFromAnotherSession(RaceTest):
         self.assertEqual(r.code, 0, r)
         seen = (a.say("and tax.js?").context() or "") + (a.read("README.md").context() or "")
         self.assertEqual(seen.count("British English"), 1, seen)
+
+    def test_an_always_on_lesson_shown_at_session_start_is_not_shown_again_on_each_message(self):
+        b = Session(self.project)
+        b.start()
+        b.say("from now on always answer in British English")
+        self.assertEqual(b.add(lesson(rule="Answer in British English.", why="The client is in London.",
+                                      source={"by": "user", "words": "always answer in British English"})).code, 0)
+        a = Session(self.project)
+        self.assertIn("British English", a.start().context() or "")  # told at session start
+        self.assertFalse(a.say("what does fees.js do?").context())
+        self.assertFalse(a.say("and tax.js?").context())
+
+    def test_an_always_on_lesson_updated_in_another_session_is_shown_again_once(self):
+        a, b = Session(self.project), Session(self.project)
+        b.start()
+        b.say("always answer in British English")
+        self.assertEqual(b.add(lesson(rule="Answer in British English.", why="The client is in London.",
+                                      source={"by": "user", "words": "always answer in British English"})).code, 0)
+        a.start()
+        self.assertFalse(a.say("what does fees.js do?").context())
+        r = b.add(lesson(rule="Answer in British English, with metric units.", why="The client is in London.",
+                         source={"by": "user", "words": "and metric units"}), "--update", "L-0001")
+        self.assertEqual(r.code, 0, r)
+        self.assertIn("metric units", a.say("and tax.js?").context() or "")
+        self.assertFalse(a.say("and the readme?").context())
+
+    def test_a_message_adds_at_most_the_cap_of_lessons_and_the_rest_come_with_the_next(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        b.start()
+        b.say("a few standing rules")
+        count = INJECT_MAX + 2
+        for i in range(count):
+            r = b.add(lesson(rule=f"Standing rule number {i} about topic{i}.", why="Said so.",
+                             source={"by": "user", "words": f"rule {i}"}), "--distinct")
+            self.assertEqual(r.code, 0, r)
+        first = a.say("what does fees.js do?").context() or ""
+        self.assertEqual(first.count("Standing rule number"), INJECT_MAX, first)
+        second = a.say("and tax.js?").context() or ""
+        self.assertEqual(second.count("Standing rule number"), count - INJECT_MAX, second)
+        self.assertFalse(a.say("and the readme?").context())
 
 
 class KilledMidWrite(RaceTest):
