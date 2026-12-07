@@ -473,9 +473,19 @@ class Paths(Edge):
                 s2.say("y")
                 self.assertTrue(s2.read(rel).out)
 
-    @unittest.expectedFailure  # #28 finding: `[id]` is read as a character class (Next.js / SvelteKit route folders)
     def test_a_folder_named_in_brackets_is_matched_literally(self):
         self.assertTrue(self.shown_for("app/[id]/**", "app/[id]/page.tsx"))
+
+    def test_a_catch_all_route_folder_is_matched_literally(self):
+        self.assertTrue(self.shown_for("app/[...slug]/**", "app/[...slug]/page.tsx"))
+
+    def test_a_bracket_group_still_works_as_a_class(self):
+        self.assertTrue(self.shown_for("logs/file[0-9].txt", "logs/file7.txt"))
+
+    def test_a_negated_group_is_only_a_class(self):
+        self.record(lesson(rule="A rule for the not-a folders.", scope={"paths": ["data/[!a]/**"]}))
+        self.assertTrue(self.session().read("data/b/x.csv").out)
+        self.assertFalse(Session(self.project).read("data/[!a]/x.csv").out)
 
     def test_a_folder_named_in_brackets_does_not_match_a_one_letter_folder(self):
         # today `app/[id]/**` matches app/i/ and app/d/: wrong, and pinned here so a fix does not make it worse
