@@ -22,7 +22,8 @@ USAGE = """usage: nsit <command>
   nsit end <id> --because "..."
                         end a lesson (L-0001) whose end condition has come true: it is archived with the reason.
                         Run by Claude, it ends only a remind lesson: a gate or block lesson only the person lifts
-  nsit list             show the active lessons and the drafts
+  nsit list             show the active lessons, the stale and unreadable ones, the drafts, and the
+                        last 10 ended or superseded ones (newest first, with the reason)
   nsit fix-instructions
                         list the lines of CLAUDE.md and .claude/rules/ that a lesson contradicts, that name a path
                         that moved, or that repeat another line. It changes nothing: you fix each line in place with
@@ -402,6 +403,7 @@ def _refuse(stderr, e, who="nsit add"):
 
 
 LIST_RULE, LIST_WHERE = 80, 60  # characters of a rule, and of where it applies, on one line of `nsit list`
+LIST_ENDED = 10  # archived lessons listed, newest first; the rest are counted
 
 
 def list_(store, stdout):
@@ -429,4 +431,15 @@ def list_(store, stdout):
         stdout.write("Drafts (remarks that looked like lessons and were never recorded):\n")
         for fm in pending:
             stdout.write(f"{fm['id']} \"{render.clip(fm.get('words') or '', LIST_RULE)}\"\n")
+    archived = store.archived()
+    if archived:
+        stdout.write("Ended (archived, newest first; never shown to Claude):\n")
+        for _, fm in archived[:LIST_ENDED]:
+            reason = (fm.get("ended") or {}).get("reason") or (
+                f"superseded by {fm['superseded_by']}" if fm.get("superseded_by") else fm.get("status") or "ended")
+            stdout.write(f"{fm['id']} {render.clip(str(fm.get('rule') or ''), LIST_RULE)} "
+                         f"({render.clip(str(reason), LIST_WHERE)})\n")
+        if len(archived) > LIST_ENDED:
+            where = store.archive_dir.relative_to(store.root).as_posix()
+            stdout.write(f"and {len(archived) - LIST_ENDED} more in {where}/\n")
     return 0

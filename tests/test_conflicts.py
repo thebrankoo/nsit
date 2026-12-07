@@ -76,9 +76,10 @@ class Conflicts(PluginTest):
         ctx = Session(self.project).start().context()
         self.assertIn("Use npm to install packages.", ctx)
         self.assertNotIn("Use pnpm", ctx)
-        listing = self.project.nsit("list").out
+        listing, _, ended = self.project.nsit("list").out.partition("Ended (")
         self.assertIn("L-0002", listing)
         self.assertNotIn("L-0001", listing)
+        self.assertIn("L-0001 Use pnpm to install packages. (superseded by L-0002)", ended)  # listed as ended (#32)
 
     def test_the_log_says_what_was_superseded(self):
         self.record(**PNPM)

@@ -119,7 +119,7 @@ nsit add <<'EOF'
 EOF
 ```
 
-`nsit list` shows the active lessons and the drafts.
+`nsit list` shows the active lessons and the drafts, and last the ended and superseded ones (those no longer apply).
 
 ## Ending a lesson
 

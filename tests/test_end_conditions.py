@@ -47,7 +47,8 @@ class EndTest(PluginTest):
         return sorted(d.glob("*.md")) if d.is_dir() else []
 
     def listing(self):
-        return self.project.nsit("list").out
+        """`nsit list` without its Ended section: the lessons that still apply."""
+        return self.project.nsit("list").out.partition("Ended (")[0]
 
 
 class BranchMerged(EndTest):

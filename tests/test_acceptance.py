@@ -162,7 +162,9 @@ class Job2KnowWhenARuleStopsApplying(Scenario):
         s4 = self.session("now polish the pricing page")
         self.assertIsNone(s4.read("src/pages/pricing/index.js").context())
         self.assertEqual(decision(s4.pre_edit("src/pages/pricing/index.js")), (None, None))
-        self.assertNotIn("L-0001", self.project.nsit("list").out)
+        listing, _, ended = self.project.nsit("list").out.partition("Ended (")
+        self.assertNotIn("L-0001", listing)
+        self.assertIn("L-0001", ended)  # story 75: listed as ended, with the merge that ended it (#32)
 
     def test_a_date_condition_ends_on_its_day(self):
         s1 = self.session("until Christmas, no deploys on fridays")
