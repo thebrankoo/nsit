@@ -194,8 +194,9 @@ class Store:
     # --- lessons --------------------------------------------------------------------------------
 
     def _read_lessons(self):
-        """[(path, frontmatter, unreadable keys)] for every lesson file in lessons/ (not the archive) that has an
-        id line; a file that is not a lesson at all (no frontmatter, no id) is skipped."""
+        """[(path, frontmatter, problems)] for every lesson file in lessons/ (not the archive). `problems` is
+        [(key, lessonfmt.UNREADABLE | lessonfmt.MISSING)]: empty for a lesson that reads fine. A file with no
+        frontmatter, or without an id line and not named like a lesson (L-0001-...), is not a lesson: skipped."""
         out = []
         if not self.lessons_dir.is_dir():
             return out
@@ -204,20 +205,28 @@ class Store:
                 fm, bad = lessonfmt.read(f.read_text())
             except (OSError, ValueError):
                 continue
-            if fm.get("id") or "id" in bad:
-                out.append((f, fm, bad))
+            problems = [(k, lessonfmt.UNREADABLE) for k in bad]
+            if not fm.get("id") and "id" not in bad:
+                if not re.match(r"L-\d+-", f.name):
+                    continue
+                problems = [("id", lessonfmt.MISSING)]  # the rest says more once the id is back
+            else:
+                problems += [(k, lessonfmt.MISSING) for k in lessonfmt.missing(fm) if k not in bad]
+            out.append((f, fm, problems))
         return out
 
     def lessons(self):
-        """Every lesson in lessons/ (not the archive), parsed. A lesson with a line the plugin can't read is not
-        here: it is held back, see `unreadable`. Every caller therefore leaves it alone, and never rewrites it."""
-        return [(f, fm) for f, fm, bad in self._read_lessons() if not bad]
+        """Every lesson in lessons/ (not the archive), parsed. A lesson with a line the plugin can't read, or one
+        that is missing, is not here: it is held back, see `unreadable`. Every caller therefore leaves it alone,
+        and never rewrites it."""
+        return [(f, fm) for f, fm, problems in self._read_lessons() if not problems]
 
     def unreadable(self):
-        """[(path, name, keys)] of the lessons held back because a line can't be read (the glossary's
-        Unreadable): the file, the lesson's id (or its file name when the `id` line is the one that can't be
-        read), and the keys. Such a file is never written to; it applies again by itself once the line is fixed."""
-        return [(f, fm.get("id") or f.name, bad) for f, fm, bad in self._read_lessons() if bad]
+        """[(path, name, problems)] of the lessons held back because a line can't be read or is missing (the
+        glossary's Unreadable): the file, the lesson's id (or its file name when the id line is the problem), and
+        the problems as [(key, lessonfmt.UNREADABLE | lessonfmt.MISSING)]. Such a file is never written to; it
+        applies again by itself once the line is fixed."""
+        return [(f, fm.get("id") or f.name, problems) for f, fm, problems in self._read_lessons() if problems]
 
     @contextmanager
     def locked(self):

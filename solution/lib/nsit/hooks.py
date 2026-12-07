@@ -96,7 +96,7 @@ def session_start(payload, store):
                  + ". Tell the person to remove the secret from the lesson file by hand.")
     if ended:
         text += "\n" + render.ended_report(ended)
-    held_back = [(name, keys) for _, name, keys in store.unreadable()]
+    held_back = [(name, problems) for _, name, problems in store.unreadable()]
     if held_back:
         text += "\n" + render.unreadable_report(held_back)
     found = _stale_report(store)
