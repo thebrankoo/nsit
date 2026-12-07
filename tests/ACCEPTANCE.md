@@ -183,6 +183,19 @@ Not failing tests, but worth knowing:
 - **A huge prompt is slow but safe.** `UserPromptSubmit` takes about 0.85 s per MB of message (2 MB: 1.7 s, 8 MB: 6.7 s), so around 12 MB it would hit the 10 s timeout, which fails safe. `.state/turn.json` keeps the whole message although at most 4,000 characters of it are ever used. Clipping it on the way in would make every hook that rewrites the turn constant-time.
 - **The suite takes about 3.5 minutes**, where the spec asked for "seconds": 549 tests (17 of them known gaps), each running the hooks as processes.
 
+## Gaps: several sessions changing lessons at once
+
+`test_sessions_race.py`, from `docs/research/race-condition-tests.md` (R1 to R7 there). Each race is forced by wrapping one plugin function in a subprocess, so none depends on timing. Seven are marked `expectedFailure`:
+
+1. **An ended lesson comes back** (`EndedStaysEnded`, R1). The person ends L-0001 while another session counts a violation of it: the violation writes the lesson back, and the next session start renumbers its archived copy. *Fix:* end, supersede, scrub and re-render under the lessons lock, re-reading the lesson by id inside it.
+2. **A draft is lost** (`DraftsFromTwoSessions`, R2). Two sessions saving a remark at once both take `D-0001`. *Fix:* pick the id and write the file under a drafts lock, or create it with `O_EXCL`.
+3. **Starts together do things twice** (`SessionsStartingTogether`, R3, 2 tests). Two starts both end a lesson whose day has come (two `end` log lines), and both sweep an idle session (its remark drafted twice). *Fix:* the R1 lock with a re-check; the sweep claims a folder with an atomic rename before it flushes.
+4. **A changed lesson is not shown again** (`ChangesFromAnotherSession`, R4). The shown record keeps ids only. *Fix:* key it by id and a hash of rule, mode and scope.
+5. **An always-on lesson from another session never reaches this one** (`ChangesFromAnotherSession`, R5) until a restart, though its subagents get it. *Fix:* on each message, inject always-on lessons not yet shown.
+6. **A killed write leaves a `.tmp` in `lessons/`** (`KilledMidWrite`, R6), the committed folder. *Fix:* temp files with a unique name in `.state/`, or a sweep at session start.
+
+Two guards pass and should keep passing: kills at random moments leave every lesson and log line readable, and adds, violations and failures from two sessions in one burst are all kept.
+
 ## Token consumption
 
 ### Context each hook adds

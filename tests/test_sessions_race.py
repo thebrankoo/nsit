@@ -1,0 +1,341 @@
+"""Several Claude Code sessions in one project, changing the lessons at the same moment.
+
+Each test is a race the research in docs/research/race-condition-tests.md found (R1 to R7 there). A race is
+forced, never left to timing: the run under test goes in a subprocess of its own with one plugin function wrapped
+(the way test_end_conditions.OneGitSnapshot wraps ending._git), and the first time that function is called it
+starts the competing run. The wrapper waits up to WAIT seconds for the competing run. A run that is still going
+after that is waiting on a lock the first one holds, which is the fixed behaviour, so it is let finish afterwards.
+That way the same test fails today and passes once the write is locked, without hanging either way.
+
+The tests that fail today are marked expectedFailure (tests/ACCEPTANCE.md, "Known gaps"). If a fix renames the
+wrapped function, the wrapper stops firing and the test fails on that, so move the hook point with the fix.
+"""
+import json
+import os
+import random
+import subprocess
+import sys
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+
+from harness import CLI, HOOK, PLUGIN, PluginTest, Result, Session, lesson, split_listing
+
+WAIT = 3  # seconds the wrapper waits for the competing run before letting its own write go first
+
+FREEZE = lesson(rule="Do not change files in src/pages/pricing/.", why="The redesign is rewriting that page.",
+                source={"by": "user", "words": "leave src/pages/pricing alone until the redesign lands"},
+                scope={"paths": ["src/pages/pricing/**"]})
+PRICING = "src/pages/pricing/Plans.tsx"
+REMARK_A = "from now on we use pnpm, npm rewrites the lockfile"
+REMARK_B = "from now on never push to main directly, open a pull request"
+
+# Runs one hook (payload on stdin) or one `nsit` command with the plugin function `at` wrapped. The first call for
+# which `when` holds starts the competing run (`argv`, `stdin`, `env`), waits up to WAIT seconds for it, then goes
+# on. Writes FORCED=[exit codes of the competing runs] to stderr at the end, so the test can tell it fired.
+FORCED = r'''
+import importlib, json, subprocess, sys
+cfg = json.loads(sys.argv[1])
+sys.path.insert(0, cfg["lib"])
+from nsit import cli, hooks
+module, *owner, name = cfg["at"].split(".")
+target = importlib.import_module("nsit." + module)
+for part in owner:
+    target = getattr(target, part)
+real = getattr(target, name)
+when = eval("lambda *a, **k: " + cfg["when"])
+started = []
+def wrapped(*a, **k):
+    if not started and when(*a, **k):
+        p = subprocess.Popen(cfg["argv"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, cwd=cfg["cwd"], env=cfg["env"])
+        started.append(p)
+        p.stdin.write(cfg["stdin"])
+        p.stdin.close()
+        p.stdin = None
+        try:
+            p.wait(timeout=cfg["wait"])
+        except subprocess.TimeoutExpired:
+            pass  # it waits on a lock this run holds: it goes after
+    return real(*a, **k)
+setattr(target, name, wrapped)
+code = 0
+if cfg["entry"] == "hook":
+    hooks.main(sys.stdin, sys.stdout)
+else:
+    code = cli.main(cfg["args"], sys.stdin, sys.stdout, sys.stderr)
+for p in started:
+    p.communicate(timeout=30)
+sys.stderr.write("\nFORCED=" + json.dumps([p.returncode for p in started]))
+sys.exit(code)
+'''
+
+# Runs one `nsit` command and kills it (SIGKILL, as a hook timeout may) just before a lesson file is moved into
+# place: its temp file is written, the lesson file is not.
+KILLED_BEFORE_REPLACE = r'''
+import os, signal, sys
+sys.path.insert(0, sys.argv[1])
+from nsit import cli
+real = os.replace
+def replace(src, dst, *a, **k):
+    if os.path.basename(os.path.dirname(str(dst))) == "lessons" and str(dst).endswith(".md"):
+        os.kill(os.getpid(), signal.SIGKILL)
+    return real(src, dst, *a, **k)
+os.replace = replace
+sys.exit(cli.main(sys.argv[2:], sys.stdin, sys.stdout, sys.stderr))
+'''
+
+
+class RaceTest(PluginTest):
+    def hook_env(self):
+        return self.project.env(CLAUDE_PROJECT_DIR=str(self.project.root), CLAUDE_PLUGIN_ROOT=str(PLUGIN))
+
+    def captured(self, call):
+        """(payload, env) of the hook a Session call would run, without running it."""
+        got = []
+        real = self.project.hook
+        self.project.hook = lambda payload, env=None, raw=None: got.append((payload, env))
+        try:
+            call()
+        finally:
+            self.project.hook = real
+        (payload, env), = got
+        return payload, env or self.hook_env()
+
+    def hook_run(self, call):
+        """The competing run: the hook a Session call would run, as (argv, stdin, env)."""
+        payload, env = self.captured(call)
+        return ["/bin/sh", str(HOOK)], json.dumps(payload), env
+
+    def person_runs(self, *args):
+        """The competing run: `nsit <args>` in the person's own terminal, as (argv, stdin, env)."""
+        return [str(CLI), *args], "", self.project.env()
+
+    def forced_hook(self, call, at, when, other):
+        """Run the hook of a Session call with `at` wrapped (see FORCED); `other` starts at the first call for
+        which `when` holds. Returns the hook's Result."""
+        payload, env = self.captured(call)
+        argv, stdin, other_env = other
+        cfg = {"lib": str(PLUGIN / "lib"), "at": at, "when": when, "argv": argv, "stdin": stdin, "env": other_env,
+               "cwd": str(self.project.root), "wait": WAIT, "entry": "hook"}
+        proc = subprocess.run([sys.executable, "-I", "-c", FORCED, json.dumps(cfg)], input=json.dumps(payload),
+                              capture_output=True, text=True, cwd=self.project.root, env=env, timeout=90)
+        self.assertIn("FORCED=", proc.stderr, proc)
+        codes = json.loads(proc.stderr.rsplit("FORCED=", 1)[1])
+        self.assertEqual(len(codes), 1, f"{at} was never called with {when}: the race was not forced")
+        return Result(proc)
+
+    def logged(self, action, lesson_id=None):
+        return [e for e in self.project.log() if e["action"] == action and lesson_id in (None, e.get("id"))]
+
+    def archived(self):
+        d = self.project.store / "lessons" / "archive"
+        return sorted(d.glob("*.md")) if d.is_dir() else []
+
+
+class EndedStaysEnded(RaceTest):
+    """R1. Session B counts a violation of L-0001 while the person ends it from a terminal. B read the lesson
+    before the end and writes it back after: the lesson comes back active, and the next session start renumbers
+    its archived copy to L-0002. A gate or block lesson the person ended is quietly in force again."""
+
+    @unittest.expectedFailure  # R1: end_lesson does not take the lessons lock
+    def test_a_lesson_ended_while_another_session_counts_a_violation_stays_ended(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        a.say("leave src/pages/pricing alone until the redesign lands")
+        self.assertEqual(a.add(FREEZE).code, 0)
+        b.start()
+        b.say("tidy the plans table")
+        self.forced_hook(lambda: b.post_edit(PRICING), "store.Store.write_lesson",
+                         "len(a) > 2 and a[2] is not None and a[2].parent == a[0].lessons_dir"
+                         " and a[1].get('violations')",
+                         self.person_runs("end", "L-0001", "--because", "the redesign shipped"))
+        self.assertEqual(self.project.lesson_files(), [])
+        (archived,) = self.archived()
+        self.assertIn('status: "ended"', archived.read_text())
+        Session(self.project).start()
+        self.assertEqual(self.logged("renumber"), [])
+        active, ended = split_listing(self.project.nsit("list").out)
+        self.assertNotIn("L-0001", active)
+        self.assertIn("L-0001", ended)
+
+
+class DraftsFromTwoSessions(RaceTest):
+    """R2. Two terminals, each with a remark that looks like a lesson and was not recorded. Both people send their
+    next message at once, and each session saves its remark as a draft: both pick D-0001, one overwrites the
+    other."""
+
+    @unittest.expectedFailure  # R2: the draft id is picked and written without a lock
+    def test_two_sessions_saving_a_draft_at_once_both_keep_their_remark(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        b.start()
+        a.say(REMARK_A)
+        b.say(REMARK_B)
+        self.forced_hook(lambda: a.say("now add a test script"), "drafts._write", "True",
+                         self.hook_run(lambda: b.say("and a lint script")))
+        drafts = [f.read_text() for f in self.project.draft_files()]
+        self.assertEqual(len(drafts), 2, drafts)
+        self.assertTrue(any(REMARK_A in d for d in drafts), drafts)
+        self.assertTrue(any(REMARK_B in d for d in drafts), drafts)
+        ids = [e["id"] for e in self.logged("draft")]
+        self.assertEqual(len(set(ids)), 2, ids)
+
+
+class SessionsStartingTogether(RaceTest):
+    """R3. Starts come together: tmux or the IDE restoring windows, scripts fanning out `claude -p`. Each start
+    ends the lessons whose condition is met and sweeps the folders of sessions idle for a day."""
+
+    @unittest.expectedFailure  # R3: two starts both end the lesson, so the committed log says so twice
+    def test_two_starts_end_a_lesson_whose_day_has_come_once(self):
+        self.project.env_extra["NSIT_NOW"] = "2026-12-01T10:00:00Z"
+        s = Session(self.project)
+        s.start()
+        s.say("keep the old checkout until the 5th, then it goes")
+        r = s.add(lesson(rule="Keep the old checkout flow.", scope={"paths": ["src/checkout/**"]},
+                         until={"kind": "date", "date": "2026-12-05"}))
+        self.assertEqual(r.code, 0, r)
+        self.project.env_extra["NSIT_NOW"] = "2026-12-05T10:00:00Z"
+        a, b = Session(self.project), Session(self.project)
+        self.forced_hook(a.start, "store.Store.write_lesson",
+                         "len(a) > 2 and a[2] is not None and a[2].parent == a[0].archive_dir",
+                         self.hook_run(b.start))
+        self.assertEqual(self.project.lesson_files(), [])
+        self.assertEqual(len(self.archived()), 1)
+        self.assertEqual(len(self.logged("end", "L-0001")), 1, self.project.log())
+
+    @unittest.expectedFailure  # R3: two starts both sweep the idle session, so its remark is drafted twice
+    def test_two_starts_sweep_an_idle_session_once(self):
+        c = Session(self.project)
+        c.start()
+        c.say(REMARK_A)  # then C crashes: no SessionEnd
+        folder = self.project.store / ".state" / c.id
+        day_ago = time.time() - 25 * 3600
+        for f in [folder, *folder.iterdir()]:
+            os.utime(f, (day_ago, day_ago))
+        a, b = Session(self.project), Session(self.project)
+        self.forced_hook(a.start, "drafts._next_id", "True", self.hook_run(b.start))
+        self.assertFalse(folder.exists())
+        drafts = self.project.draft_files()
+        self.assertEqual(len(drafts), 1, [d.read_text() for d in drafts])
+        self.assertIn(REMARK_A, drafts[0].read_text())
+
+
+class ChangesFromAnotherSession(RaceTest):
+    """R4 and R5: not timing races but stale views. Each session keeps its own record of what it was shown, so a
+    lesson changed or recorded in another session does not reach this one."""
+
+    @unittest.expectedFailure  # R4: the shown record keeps only ids, so the new text is never shown here
+    def test_a_lesson_updated_in_another_session_is_shown_again_here(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        a.say("billing code keeps money in cents")
+        self.assertEqual(a.add(lesson(rule="Billing code keeps money in cents.",
+                                      scope={"paths": ["src/billing/**"]})).code, 0)
+        a.read("src/billing/fees.js")
+        b.start()
+        b.say("no, integer cents, and never parseFloat on an amount")
+        r = b.add(lesson(rule="Billing code keeps money as integer cents, never parseFloat.",
+                         scope={"paths": ["src/billing/**"]}), "--update", "L-0001")
+        self.assertEqual(r.code, 0, r)
+        self.assertIn("never parseFloat", a.read("src/billing/tax.js").context() or "")
+
+    @unittest.expectedFailure  # R5: always-on lessons are shown only at session and subagent start
+    def test_an_always_on_lesson_recorded_in_another_session_reaches_this_one(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        a.say("what does fees.js do?")
+        b.start()
+        b.say("from now on always answer in British English")
+        r = b.add(lesson(rule="Answer in British English.", why="The client is in London.",
+                         source={"by": "user", "words": "always answer in British English"}))
+        self.assertEqual(r.code, 0, r)
+        seen = (a.say("and tax.js?").context() or "") + (a.read("README.md").context() or "")
+        self.assertEqual(seen.count("British English"), 1, seen)
+
+
+class KilledMidWrite(RaceTest):
+    """R6. Claude Code cancels a hook at its timeout, the person hits Ctrl-C on `nsit add`, or quits during a
+    session start. A kill must never leave a torn file, nor junk in the committed folder."""
+
+    @unittest.expectedFailure  # R6: the temp file sits next to the lesson, in the committed lessons/ folder
+    def test_a_kill_before_the_lesson_is_moved_into_place_leaves_no_temp_file(self):
+        s = Session(self.project)
+        s.start()
+        s.say("billing code keeps money as integer cents")
+        proc = subprocess.run([sys.executable, "-I", "-c", KILLED_BEFORE_REPLACE, str(PLUGIN / "lib"), "add"],
+                              input=json.dumps(lesson()), capture_output=True, text=True, cwd=self.project.root,
+                              env=self.project.env(), timeout=30)
+        self.assertEqual(proc.returncode, -9, proc)
+        Session(self.project).start()
+        left = [p for p in self.project.store.rglob("*.tmp") if ".state" not in p.parts]
+        self.assertEqual(left, [])
+
+    def test_kills_at_random_moments_leave_every_lesson_and_log_line_readable(self):
+        s = Session(self.project)
+        s.start()
+        s.say("leave src/pages/pricing alone until the redesign lands")
+        self.assertEqual(s.add(FREEZE).code, 0)
+        rng = random.Random(40)
+        for i in range(30):
+            if i % 2:
+                argv, stdin, env = [str(CLI), "add", "--distinct"], json.dumps(
+                    lesson(rule=f"Rule {i} for dir{i}.", why=f"w{i}", scope={"paths": [f"dir{i}/**"]})), \
+                    self.project.env()
+            else:
+                argv, stdin, env = self.hook_run(lambda: s.post_edit(PRICING))
+            p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, text=True, cwd=self.project.root, env=env)
+            p.stdin.write(stdin)
+            p.stdin.close()
+            time.sleep(rng.uniform(0.02, 0.15))
+            p.kill()
+            p.wait(timeout=10)
+        self.project.log()  # every line parses
+        for f in self.project.lesson_files():
+            self.assertTrue(self.project.field(f.name[:6], "id").startswith("L-"), f)
+        out = Session(self.project).start().json()
+        self.assertNotIn("Not applied", out.get("systemMessage", ""))
+        self.assertEqual(self.project.nsit("list").code, 0)
+
+
+class LockedWritesFromTwoSessions(RaceTest):
+    """R7, a guard: what the lessons lock and the failures lock already hold must still hold with two sessions
+    in one burst, so the fixes for R1 to R3 don't break it."""
+
+    def test_adds_violations_and_failures_from_two_sessions_at_once_are_all_kept(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        b.start()
+        a.say("leave src/pages/pricing alone until the redesign lands")
+        self.assertEqual(a.add(FREEZE).code, 0)
+        b.say("work on the project")
+        rules = {f"Rule {who}{n} for its own folder.": (s, f"dir{who}{n}") for who, s in (("A", a), ("B", b))
+                 for n in (1, 2)}
+        calls = [lambda rule=rule, s=s, d=d: s.add(lesson(rule=rule, why="w", scope={"paths": [f"{d}/**"]}),
+                                                    "--distinct")
+                 for rule, (s, d) in rules.items()]
+        calls += [lambda: a.post_edit(PRICING), lambda: b.post_edit(PRICING),
+                  lambda: a.bash_failed("pnpm run build", error="Exit code 1\nError: cannot find module 'a'"),
+                  lambda: b.bash_failed("pnpm test", error="Exit code 1\nError: cannot find module 'b'")]
+        with ThreadPoolExecutor(len(calls)) as pool:
+            results = list(pool.map(lambda call: call(), calls))
+        for r in results:
+            self.assertEqual(r.code, 0, r)
+
+        ids = [self.project.field(f.name[:6], "id") for f in self.project.lesson_files()]
+        self.assertEqual(len(ids), 5, ids)
+        self.assertEqual(len(set(ids)), 5, ids)
+        for rule, (s, _) in rules.items():
+            (text,) = [f.read_text() for f in self.project.lesson_files() if rule in f.read_text()]
+            self.assertIn(s.id, text)
+        self.assertEqual(self.project.field("L-0001", "violations"), 2)
+        self.assertEqual(self.project.field("L-0001", "mode"), "block")
+        self.assertEqual(len(self.logged("escalate", "L-0001")), 1)
+        failures = json.loads((self.project.store / "failures.json").read_text())
+        self.assertEqual(len({f["id"] for f in failures}), 2, failures)
+        self.assertEqual({f["session"] for f in failures}, {a.id, b.id})
+
+
+if __name__ == "__main__":
+    unittest.main()
