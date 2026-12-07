@@ -54,6 +54,51 @@ class AddRefusals(PluginTest):
     def test_no_stdin_shows_the_form(self):
         self.assert_refused(self.project.nsit("add"), "nsit add <<'EOF'")
 
+    def add(self, **over):
+        return self.project.nsit("add", stdin=json.dumps(lesson(**over)))
+
+    # --- size limits (#37): what is kept, and what is injected later, stays small --------------------
+
+    def test_a_rule_over_300_characters_is_refused_and_says_what_to_do(self):
+        self.assert_refused(self.add(rule="x" * 412), "rule is 412 characters", "limit is 300", "one sentence")
+
+    def test_a_why_over_600_characters_is_refused_and_says_what_to_do(self):
+        self.assert_refused(self.add(why="y" * 740), "why is 740 characters", "limit is 600", "one reason")
+
+    def test_a_rule_and_a_why_exactly_at_the_limits_are_kept(self):
+        r = self.add(rule="x" * 300, why="y" * 600)
+        self.assertEqual(r.code, 0, r)
+        self.assertEqual(len(self.project.lesson_files()), 1)
+
+    def test_the_length_counts_what_is_kept_not_the_spaces_that_are_squeezed_away(self):
+        r = self.add(rule="Keep money   as integer\ncents. " + " " * 400)
+        self.assertEqual(r.code, 0, r)
+
+    def test_more_than_20_paths_are_refused_and_20_are_kept(self):
+        self.assert_refused(self.add(scope={"paths": [f"src/m{i}/**" for i in range(21)]}),
+                            "scope.paths has 21 entries", "limit is 20")
+        r = self.add(scope={"paths": [f"src/m{i}/**" for i in range(20)]})
+        self.assertEqual(r.code, 0, r)
+
+    def test_more_than_10_command_patterns_are_refused(self):
+        self.assert_refused(self.add(scope={"commands": [rf"\bcmd{i}\b" for i in range(11)]}),
+                            "scope.commands has 11 entries", "limit is 10")
+
+    def test_more_than_20_anchors_are_refused(self):
+        self.assert_refused(self.add(anchors=[f"src/a{i}.js" for i in range(21)]),
+                            "anchors has 21 entries", "limit is 20")
+
+    def test_one_entry_over_200_characters_is_refused(self):
+        self.assert_refused(self.add(scope={"paths": ["src/" + "d/" * 120 + "**"]}),
+                            "an entry of scope.paths is", "limit is 200")
+        self.assert_refused(self.add(scope={"commands": [r"\b" + "a" * 250 + r"\b"]}),
+                            "an entry of scope.commands is", "limit is 200")
+        self.assert_refused(self.add(anchors=["src/" + "a" * 250]), "an entry of anchors is", "limit is 200")
+
+    def test_every_field_over_its_limit_is_named_at_once(self):
+        self.assert_refused(self.add(rule="x" * 400, why="y" * 700, until="z" * 250, target="t" * 90),
+                            "rule is 400", "why is 700", "until.text is 250", "target is 90")
+
 
 if __name__ == "__main__":
     unittest.main()

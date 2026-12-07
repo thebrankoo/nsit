@@ -199,7 +199,7 @@ class Ranking(ScopedLessonTest):
         self.assertEqual(self.s.read("src/billing/more.js").out, "")
 
     def test_one_short_line_each(self):
-        self.record(lesson(rule="R" * 400 + ".", scope={"paths": ["src/billing/**"]}))
+        self.record(lesson(rule="R" * 290 + ".", scope={"paths": ["src/billing/**"]}))
         ctx = self.s.read("src/billing/fees.js").context()
         (line,) = lesson_lines(ctx)
         self.assertLessEqual(len(line), 160)

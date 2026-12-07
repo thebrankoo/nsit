@@ -159,7 +159,7 @@ class TheSameLimitsAsSessionStart(SubagentStartTest):
         self.assertIn(f"…and {11 - shown} more always-on lessons", lines[-1])
 
     def test_long_lessons_stay_within_the_caps(self):
-        self.add_many(8, rule_len=400)
+        self.add_many(8, rule_len=270)
         ctx = self.subagent().context()
         self.assert_within_caps(ctx)
         self.assertRegex(self.lines(ctx)[-1], r"…and \d+ more always-on lessons: run `nsit list`")

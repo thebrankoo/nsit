@@ -187,7 +187,7 @@ class Digest(PluginTest):
         self.assertIn(f"{11 - shown} more always-on lessons", lines[-1])
 
     def test_long_lessons_stay_within_the_caps(self):
-        self.add_many(8, rule_len=400)
+        self.add_many(8, rule_len=270)
         ctx = Session(self.project).start().context()
         self.assert_within_caps(ctx)
         lines = self.lesson_lines(ctx)

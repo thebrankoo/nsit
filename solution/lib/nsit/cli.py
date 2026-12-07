@@ -30,6 +30,7 @@ USAGE = """usage: nsit <command>
 scope is {"paths": [globs]}, {"commands": [regexes]}, {"tasks": [keywords]} (any mix),
 or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition: {"kind": "branch_merged", "branch": "..."}, {"kind": "date", "date": "YYYY-MM-DD"}, {"kind": "path_exists", "path": "..."}, {"kind": "path_missing", "path": "..."} or plain text for one only you can judge, which you end with nsit end), "from_draft" (the id of the draft this lesson completes), "from_failure" (the id of the failed command it was learned from: source {"by": "failure"} needs it, and scope.commands).
 "target" (the one thing the rule is about: a literal text such as "--no-verify" lets the plugin check actions against it) and "polarity" ("forbid" or "require") go together.
+Limits (a longer one is refused, nothing is written): rule 300 characters, why 600, until text 200, target 80; at most 20 paths, 10 commands and 20 anchors, each entry 200 characters. The person's words are kept to 600.
 A rule that says "never" or "must not" starts in block mode if the plugin can check it (a command scope, a target and polarity, or paths and a rule to leave them alone), else in gate.
 """
 
@@ -342,6 +343,9 @@ def _refuse(stderr, e, who="nsit add"):
     return 2
 
 
+LIST_RULE, LIST_WHERE = 80, 60  # characters of a rule, and of where it applies, on one line of `nsit list`
+
+
 def list_(store, stdout):
     active = [fm for _, fm in store.lessons() if fm.get("status") == "active"]
     pending = [fm for _, fm in drafts.all_drafts(store)]
@@ -351,12 +355,13 @@ def list_(store, stdout):
         scope = fm.get("scope") or {}
         named = "; ".join(f"{k}: {', '.join(scope[k])}" for k in ("paths", "commands", "tasks") if scope.get(k))
         where = "; ".join(x for x in ("always-on" if lessonfmt.is_always_on(fm) else "", named) if x)
-        stdout.write(f"{fm['id']} [{fm.get('mode')}] {fm['rule']} ({where})\n")
+        stdout.write(f"{fm['id']} [{fm.get('mode')}] {render.clip(fm['rule'], LIST_RULE)} ({render.clip(where, LIST_WHERE)})\n")
     stale = [fm for _, fm in store.lessons() if fm.get("status") == "stale"]
     if stale:
         stdout.write("Stale (their paths are gone and git shows no rename: not applied; `nsit end <id> --because ...` ends one):\n")
         for fm in stale:
-            stdout.write(f"{fm['id']} {fm['rule']} (gone: {', '.join((fm.get('stale') or {}).get('paths') or [])})\n")
+            gone = ', '.join((fm.get('stale') or {}).get('paths') or [])
+            stdout.write(f"{fm['id']} {render.clip(fm['rule'], LIST_RULE)} (gone: {render.clip(gone, LIST_WHERE)})\n")
     held = store.unreadable()
     if held:
         stdout.write("Unreadable (a line can't be read or is missing: not applied, the file is left as it is; fix the line by hand):\n")
@@ -365,5 +370,5 @@ def list_(store, stdout):
     if pending:
         stdout.write("Drafts (remarks that looked like lessons and were never recorded):\n")
         for fm in pending:
-            stdout.write(f"{fm['id']} \"{fm.get('words')}\"\n")
+            stdout.write(f"{fm['id']} \"{render.clip(fm.get('words') or '', LIST_RULE)}\"\n")
     return 0

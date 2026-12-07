@@ -248,7 +248,7 @@ class SecretsAndLimits(GateTest):
         self.assertNotIn(key, reason or "")
 
     def test_one_short_line_per_lesson(self):
-        self.record(lesson(rule="R" * 400 + ".", scope={"paths": ["src/billing/**"]}))
+        self.record(lesson(rule="R" * 290 + ".", scope={"paths": ["src/billing/**"]}))
         _, reason = decision(self.s.pre_edit("src/billing/fees.js"))
         lines = [l for l in reason.splitlines() if l.startswith("- [L-")]
         self.assertEqual(len(lines), 1)

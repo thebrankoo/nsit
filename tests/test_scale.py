@@ -14,6 +14,7 @@ LARGE (300) and VERY_LARGE (3000) lessons.
 Time limits are loose on purpose (a fraction of the 10 s timeout, not a benchmark); `tests/measure_scale.py` prints
 the measured times and sizes."""
 import json
+import re
 import shutil
 import tempfile
 import time
@@ -211,8 +212,10 @@ HUGE = 20_000  # characters of rule, of why, and of the person's words
 
 
 class AVeryLargeLesson(unittest.TestCase):
-    """One lesson whose rule, why and quoted words are each 20,000 characters (a paste gone wrong). Wherever it is
-    shown it costs one short line, like any other lesson."""
+    """One lesson whose rule, why and quoted words are each 20,000 characters (a paste gone wrong). `nsit add`
+    keeps the person's words clipped and refuses a rule or why that long (see test_add_refusals.py), so the
+    long rule and why come from a hand edit of the file: a lesson on disk from before the limits, or edited by a
+    person. Wherever it is shown it costs one short line, like any other lesson."""
 
     @classmethod
     def setUpClass(cls):
@@ -222,10 +225,16 @@ class AVeryLargeLesson(unittest.TestCase):
         s = Session(p)
         s.start()
         s.say(words)
-        cls.added = s.add(lesson(rule="Keep money in integer cents " + "really " * (HUGE // 7) + ".",
-                                 why="Because " + "rounding " * (HUGE // 9) + ".",
-                                 source={"by": "user", "words": words.strip()},
+        cls.added = s.add(lesson(source={"by": "user", "words": words.strip()},
                                  scope={"paths": ["src/billing/**"], "commands": [r"\bpsql\b"]}))
+        (file,) = p.lesson_files()
+        cls.size_after_add = file.stat().st_size  # what `nsit add` wrote, before the hand edit below
+        cls.log_size_after_add = (p.store / "log.jsonl").stat().st_size
+        text = file.read_text()
+        for key, long in (("rule", "Keep money in integer cents " + "really " * (HUGE // 7) + "."),
+                          ("why", "Because " + "rounding " * (HUGE // 9) + ".")):
+            text = re.sub(rf"^{key}: .*$", lambda _: f"{key}: {json.dumps(long)}", text, count=1, flags=re.M)
+        file.write_text(text)
         (p.root / "src" / "billing").mkdir(parents=True)
         (p.root / "src" / "billing" / "a.js").write_text("a\n")
 
@@ -262,14 +271,12 @@ class AVeryLargeLesson(unittest.TestCase):
         (line,) = lesson_lines(s.bash_failed("psql -c 'select 1'", "Exit code 2\nconnection refused").context())
         self.assertLessEqual(len(line), LINE_MAX)
 
-    @unittest.expectedFailure  # #28 finding: render.violation prints the whole rule and why (a 40 KB note)
     def test_when_an_action_breaks_it_the_note_stays_short(self):
         s = self.session()
         ctx = s.bash_ok("psql -c 'select 1'").context()
         self.assertIsNotNone(ctx)
         self.assertLessEqual(len(ctx), INJECTION_CHARS)
 
-    @unittest.expectedFailure  # #28 finding: render.repeated prints the whole rule (a 20 KB note)
     def test_when_the_person_says_it_again_the_note_stays_short(self):
         s = Session(self.p)
         s.start()
@@ -277,15 +284,35 @@ class AVeryLargeLesson(unittest.TestCase):
         self.assertIn("saying again", ctx)
         self.assertLessEqual(len(ctx), 1500)  # header, one line, and the nudge that rides along
 
-    @unittest.expectedFailure  # #28 finding: `nsit add` has no length limit: a 140 KB lesson file
     def test_the_lesson_file_stays_small(self):
-        (f,) = self.p.lesson_files()
-        self.assertLess(f.stat().st_size, 10_000)
+        self.assertLess(self.size_after_add, 10_000)
 
-    @unittest.expectedFailure  # #28 finding: `nsit list` prints the whole rule
+    def test_the_log_stays_small(self):
+        self.assertLess(self.log_size_after_add, 10_000)
+
     def test_nsit_list_shows_it_on_one_short_line(self):
         (line,) = self.p.nsit("list").out.splitlines()
-        self.assertLessEqual(len(line), 400)
+        self.assertLessEqual(len(line), LINE_MAX)
+
+
+class ALessonWithALongScope(unittest.TestCase):
+    """`nsit list` is one short line per lesson even when the lesson names twenty long paths."""
+
+    def test_nsit_list_shows_it_on_one_short_line_and_keeps_the_lesson_whole(self):
+        holder = _Holder()
+        p = Project.make(holder)
+        s = Session(p)
+        s.start()
+        s.say("rules")
+        paths = [f"src/{'deeply/nested/' * 8}module{i}/**" for i in range(20)]
+        r = s.add(lesson(rule="Keep money in integer cents " + "really " * 30 + "everywhere.", scope={"paths": paths}))
+        self.assertEqual(r.code, 0, r)
+        (line,) = p.nsit("list").out.splitlines()
+        self.assertLessEqual(len(line), LINE_MAX)
+        self.assertIn("L-0001", line)
+        self.assertIn("src/", line)
+        self.assertIn("really really", (p.lesson_files()[0]).read_text())  # the file keeps what the list clips
+        holder.doCleanups()
 
 
 class ManyLessonsBrokenAtOnce(unittest.TestCase):
@@ -314,7 +341,6 @@ class ManyLessonsBrokenAtOnce(unittest.TestCase):
         self.assertLessEqual(len(lesson_lines(s.bash_failed("git push origin main", "Exit code 1\nrejected").context())),
                              INJECT_MAX)
 
-    @unittest.expectedFailure  # #28 finding: one violation note per broken lesson, no cap (60 notes, ~10 KB)
     def test_the_violation_notes_are_capped_like_any_injection(self):
         s = Session(self.p)
         s.start()
