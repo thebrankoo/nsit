@@ -312,7 +312,6 @@ class HandEdits(Edge):
         self.assertIn("L-10000", r.out)
         self.assertEqual(len(lesson_lines(Session(self.project).start().context())), 2)
 
-    @unittest.expectedFailure  # #28 finding: one lesson that can't be rewritten empties the whole session start
     def test_a_lesson_that_cannot_be_rewritten_does_not_hide_the_others(self):
         self.record(lesson(rule="Always rule one.", scope={"always": True}))
         self.edit_lesson("## Why", "## Why (edited by hand)")  # the body drifted: session start rewrites it
@@ -322,6 +321,60 @@ class HandEdits(Edge):
         ctx = Session(self.project).start().context()
         self.assertIsNotNone(ctx)
         self.assertIn("Always rule one.", ctx)
+
+
+class UnwritableLessons(Edge):
+    """Issue #31: a write the plugin makes to one lesson file fails (here: a read-only lessons folder). The lesson
+    is kept and applied as read, the write is skipped and logged, and nothing else is lost."""
+
+    def lock_lessons(self):
+        d = self.project.store / "lessons"
+        os.chmod(d, 0o555)
+        self.addCleanup(os.chmod, d, 0o755)
+
+    def skipped(self):
+        """(lesson id, step) of each write the plugin logged as skipped."""
+        return [(e["id"], e["step"]) for e in self.project.log() if e.get("action") == "write-skipped"]
+
+    def test_session_start_still_gives_the_standing_instruction_and_every_lesson(self):
+        self.record(lesson(rule="Always rule one.", scope={"always": True}))
+        self.record(lesson(rule="Always rule two.", why="w2", scope={"always": True}), "--distinct")
+        self.edit_lesson("## Why", "## Why (edited by hand)")  # L-0001 drifted: session start rewrites it
+        self.lock_lessons()
+        ctx = Session(self.project).start().context()
+        self.assertIn("record it as a lesson", ctx)  # the standing instruction
+        self.assertIn("Always rule one.", ctx)  # the lesson that could not be rewritten, as read
+        self.assertIn("Always rule two.", ctx)
+
+    def test_the_skipped_rewrite_is_logged(self):
+        self.record(lesson(rule="Always rule one.", scope={"always": True}))
+        self.edit_lesson("## Why", "## Why (edited by hand)")
+        self.lock_lessons()
+        Session(self.project).start()
+        self.assertEqual(self.skipped(), [("L-0001", "render")])
+
+    def test_a_lesson_whose_end_condition_is_met_but_cannot_be_moved_stays_and_the_rest_still_come(self):
+        self.record(lesson(rule="Always rule one.", scope={"always": True},
+                           until={"kind": "path_exists", "path": "done.flag"}))
+        self.record(lesson(rule="Always rule two.", why="w2", scope={"always": True}), "--distinct")
+        (self.project.root / "done.flag").write_text("done\n")
+        self.lock_lessons()
+        ctx = Session(self.project).start().context()
+        self.assertIn("record it as a lesson", ctx)
+        self.assertIn("Always rule one.", ctx)  # not ended: it stays as it was
+        self.assertIn("Always rule two.", ctx)
+        self.assertIn(("L-0001", "end"), self.skipped())
+        self.assertEqual(len(self.project.lesson_files()), 2)
+        self.assertFalse((self.project.store / "archive").exists() and any((self.project.store / "archive").iterdir()))
+
+    def test_a_violation_that_cannot_be_counted_is_still_reported_and_logged(self):
+        self.record(lesson(rule="Use pnpm to install packages.", why="npm rewrites the lockfile.",
+                           scope={"commands": ["^npm (i|install|add)( |$)"]}))
+        s = self.session()
+        self.lock_lessons()
+        r = s.bash_ok("npm install left-pad")
+        self.assertIn("Use pnpm to install packages.", r.context() or "")  # still reported, as read
+        self.assertIn(("L-0001", "violation"), self.skipped())
 
 
 class MergedBranches(Edge):

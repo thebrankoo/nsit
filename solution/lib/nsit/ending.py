@@ -48,6 +48,9 @@ def check(store):
             done = store.end_lesson(path, fm, reason, "condition")
         except SecretRefused:
             continue  # session start reports the lesson that can't be made safe; it stays where it is
+        except OSError as e:
+            store.log_skipped_write(fm.get("id"), "end", e)  # it stays active, as read, until it can be moved
+            continue
         if done:
             ended.append((fm, reason))
     return ended

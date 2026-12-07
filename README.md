@@ -35,7 +35,7 @@ nsit never reads or writes through a symlink there. If `.claude`, `.claude/nsit`
 | --- | --- | --- |
 | `.claude/nsit/lessons/L-0001-<words>.md` | One file per active lesson: frontmatter (rule, why, source, scope, mode, end condition) and a readable body | committed, yours to review |
 | `.claude/nsit/lessons/archive/` | Lessons that ended or were replaced, with the reason; never shown to Claude again | committed |
-| `.claude/nsit/log.jsonl` | Append-only history of every change to the lessons | committed |
+| `.claude/nsit/log.jsonl` | Append-only history of every change to the lessons, and of each change skipped because a lesson file could not be written (`write-skipped`) | committed |
 | `.claude/nsit/drafts/D-0001.md` | Remarks flagged as lessons but never recorded | gitignored |
 | `.claude/nsit/failures.json` | The latest failed commands, kept across sessions | gitignored |
 | `.claude/nsit/remarks.json` | Skipped remarks: your words (redacted) from the last 20 messages Claude decided were one-offs, so saying one again is noticed (ADR 0010) | gitignored |

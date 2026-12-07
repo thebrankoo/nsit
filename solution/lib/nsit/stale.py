@@ -250,6 +250,9 @@ def scan(store, judge=None):
                 _, kept = store.write_lesson(new_fm, path)
             except redact.SecretRefused:
                 continue  # session start reports the lesson that can't be made safe
+            except OSError as e:
+                store.log_skipped_write(fm.get("id"), "repair", e)  # left as it was: the other lessons go on
+                continue
             moves = _distinct(moves)
             for old, new in moves.items():
                 store.append_log({"action": "repair", "id": fm["id"], "from": old, "to": new})
