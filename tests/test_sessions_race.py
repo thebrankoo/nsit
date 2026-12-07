@@ -125,6 +125,20 @@ class RaceTest(PluginTest):
         self.assertEqual(len(codes), 1, f"{at} was never called with {when}: the race was not forced")
         return Result(proc)
 
+    def forced_nsit(self, args, data, at, other):
+        """Run `nsit <args>` (the lesson `data` on stdin) with `at` wrapped (see FORCED); `other` starts at its
+        first call. Returns the Result of the wrapped run."""
+        argv, stdin, other_env = other
+        cfg = {"lib": str(PLUGIN / "lib"), "at": at, "when": "True", "argv": argv, "stdin": stdin,
+               "env": other_env, "cwd": str(self.project.root), "wait": WAIT, "entry": "cli", "args": args}
+        proc = subprocess.run([sys.executable, "-I", "-c", FORCED, json.dumps(cfg)], input=json.dumps(data),
+                              capture_output=True, text=True, cwd=self.project.root, env=self.project.env(),
+                              timeout=90)
+        self.assertIn("FORCED=", proc.stderr, proc)
+        codes = json.loads(proc.stderr.rsplit("FORCED=", 1)[1])
+        self.assertEqual(codes, [0], f"{at} was never called, or the other run failed: {proc.stderr}")
+        return Result(proc)
+
     def logged(self, action, lesson_id=None):
         return [e for e in self.project.log() if e["action"] == action and lesson_id in (None, e.get("id"))]
 
@@ -138,7 +152,6 @@ class EndedStaysEnded(RaceTest):
     before the end and writes it back after: the lesson comes back active, and the next session start renumbers
     its archived copy to L-0002. A gate or block lesson the person ended is quietly in force again."""
 
-    @unittest.expectedFailure  # R1: end_lesson does not take the lessons lock
     def test_a_lesson_ended_while_another_session_counts_a_violation_stays_ended(self):
         a, b = Session(self.project), Session(self.project)
         a.start()
@@ -158,6 +171,37 @@ class EndedStaysEnded(RaceTest):
         active, ended = split_listing(self.project.nsit("list").out)
         self.assertNotIn("L-0001", active)
         self.assertIn("L-0001", ended)
+
+
+class SupersedeWhileAnotherSessionUpdates(RaceTest):
+    """R1, the last variant. A supersedes L-0001 while B updates it. A read L-0001 before B's update and archives
+    it after: B's change must not be lost with the old copy."""
+
+    def test_superseding_a_lesson_while_another_session_updates_it_loses_neither_change(self):
+        a, b = Session(self.project), Session(self.project)
+        a.start()
+        a.say("we use pnpm here, npm rewrites the lockfile")
+        old = lesson(rule="Use pnpm to install packages.", why="npm rewrites the lockfile.",
+                     scope={"tasks": ["install", "dependencies"]},
+                     source={"by": "user", "words": "we use pnpm here"})
+        self.assertEqual(a.add(old).code, 0)
+        b.start()
+        b.say("we use pnpm here, and the CI image has it")
+        update = dict(old, why="npm rewrites the lockfile, and the CI image only has pnpm.")
+        new = lesson(rule="Use npm to install packages.", why="We moved off pnpm.",
+                     scope={"tasks": ["install", "dependencies"]},
+                     source={"by": "user", "words": "we use npm here"})
+        r = self.forced_nsit(["add", "--supersedes", "L-0001"], new, "store.Store.supersede_lesson",
+                             ([str(CLI), "add", "--update", "L-0001"], json.dumps(update), self.project.env()))
+        self.assertEqual(r.code, 0, r)
+        (active,) = self.project.lesson_files()
+        self.assertIn("Use npm to install packages.", active.read_text())
+        (archived,) = self.archived()
+        text = archived.read_text()
+        self.assertIn('status: "superseded"', text)
+        self.assertIn("the CI image only has pnpm", text)
+        self.assertEqual(len(self.logged("update", "L-0001")), 1)
+        self.assertEqual(len(self.logged("supersede", "L-0001")), 1)
 
 
 class DraftsFromTwoSessions(RaceTest):
@@ -186,7 +230,6 @@ class SessionsStartingTogether(RaceTest):
     """R3. Starts come together: tmux or the IDE restoring windows, scripts fanning out `claude -p`. Each start
     ends the lessons whose condition is met and sweeps the folders of sessions idle for a day."""
 
-    @unittest.expectedFailure  # R3: two starts both end the lesson, so the committed log says so twice
     def test_two_starts_end_a_lesson_whose_day_has_come_once(self):
         self.project.env_extra["NSIT_NOW"] = "2026-12-01T10:00:00Z"
         s = Session(self.project)

@@ -185,11 +185,11 @@ Not failing tests, but worth knowing:
 
 ## Gaps: several sessions changing lessons at once
 
-`test_sessions_race.py`, from `docs/research/race-condition-tests.md` (R1 to R7 there). Each race is forced by wrapping one plugin function in a subprocess, so none depends on timing. Seven are marked `expectedFailure`:
+`test_sessions_race.py`, from `docs/research/race-condition-tests.md` (R1 to R7 there). Each race is forced by wrapping one plugin function in a subprocess, so none depends on timing. Five are still marked `expectedFailure`; item 1 and the first half of item 3 are fixed (#55):
 
-1. **An ended lesson comes back** (`EndedStaysEnded`, R1). The person ends L-0001 while another session counts a violation of it: the violation writes the lesson back, and the next session start renumbers its archived copy. *Fix:* end, supersede, scrub and re-render under the lessons lock, re-reading the lesson by id inside it.
+1. ~~**An ended lesson comes back**~~ **Fixed (#55)** (`EndedStaysEnded`, R1). Ending, superseding, scrubbing and re-rendering a lesson now wait on the lessons lock and re-read the lesson by its id inside it, so an ended lesson stays ended and a change another session made meanwhile is kept (`SupersedeWhileAnotherSessionUpdates`).
 2. **A draft is lost** (`DraftsFromTwoSessions`, R2). Two sessions saving a remark at once both take `D-0001`. *Fix:* pick the id and write the file under a drafts lock, or create it with `O_EXCL`.
-3. **Starts together do things twice** (`SessionsStartingTogether`, R3, 2 tests). Two starts both end a lesson whose day has come (two `end` log lines), and both sweep an idle session (its remark drafted twice). *Fix:* the R1 lock with a re-check; the sweep claims a folder with an atomic rename before it flushes.
+3. **Starts together do things twice** (`SessionsStartingTogether`, R3, 2 tests). ~~Two starts both end a lesson whose day has come (two `end` log lines)~~ **Fixed (#55)**: the second start finds the lesson gone and logs nothing. Still open: both sweep an idle session (its remark drafted twice). *Fix:* the sweep claims a folder with an atomic rename before it flushes.
 4. **A changed lesson is not shown again** (`ChangesFromAnotherSession`, R4). The shown record keeps ids only. *Fix:* key it by id and a hash of rule, mode and scope.
 5. **An always-on lesson from another session never reaches this one** (`ChangesFromAnotherSession`, R5) until a restart, though its subagents get it. *Fix:* on each message, inject always-on lessons not yet shown.
 6. **A killed write leaves a `.tmp` in `lessons/`** (`KilledMidWrite`, R6), the committed folder. *Fix:* temp files with a unique name in `.state/`, or a sweep at session start.

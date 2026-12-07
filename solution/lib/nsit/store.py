@@ -361,35 +361,55 @@ class Store:
         """The current day, UTC, as YYYY-MM-DD (the clock is `now`)."""
         return now()[:10]
 
+    def _fresh(self, path, fm):
+        """The lesson in `path` as it is now, read again by its id, or None if it is gone, can't be read, or the
+        file now holds another lesson. Called under the lessons lock: what a caller read earlier may be out of
+        date by the time it holds the lock, and a lesson ended in between must stay ended."""
+        try:
+            cur, bad = lessonfmt.read(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if bad or lessonfmt.missing(cur) or cur.get("id") != fm.get("id"):
+            return None
+        return cur
+
     def end_lesson(self, path, fm, reason, how):
         """Move a lesson to the archive, marked ended with the reason and who ended it ("condition": the plugin
-        saw it met; "claude" or "person": `nsit end`, run by Claude or in the person's own terminal). The reason is redacted. Returns the archived lesson, or None if the
-        file was already gone (a parallel hook ended it first). Raises redact.SecretRefused, or OSError if it can't be
-        moved, leaving the lesson."""
-        if not path.exists():
-            return None
-        ended = {**fm, "status": "ended", "ended": {"reason": " ".join(reason.split()), "by": how, "time": now()}}
-        self.archive_dir.mkdir(parents=True, exist_ok=True)
-        dest, ended = self.write_lesson(ended, self.archive_dir / path.name)
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            dest.unlink(missing_ok=True)  # not moved: the lesson stays active, not in both places
-            raise
-        self.append_log({"action": "end", "id": fm["id"], "by": how, "reason": ended["ended"]["reason"]})
+        saw it met; "claude" or "person": `nsit end`, run by Claude or in the person's own terminal). The reason
+        is redacted. Done under the lessons lock, on the lesson as it is by then (a violation counted meanwhile
+        is kept). Returns the archived lesson, or None if it was already gone or ended (another session did it
+        first): nothing is written or logged then. Raises redact.SecretRefused, or OSError if it can't be moved,
+        leaving the lesson."""
+        with self.locked():
+            cur = self._fresh(path, fm)
+            if cur is None or cur.get("status") not in ("active", "stale"):
+                return None
+            ended = {**cur, "status": "ended", "ended": {"reason": " ".join(reason.split()), "by": how, "time": now()}}
+            self.archive_dir.mkdir(parents=True, exist_ok=True)
+            dest, ended = self.write_lesson(ended, self.archive_dir / path.name)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                dest.unlink(missing_ok=True)  # not moved: the lesson stays active, not in both places
+                raise
+            self.append_log({"action": "end", "id": fm["id"], "by": how, "reason": ended["ended"]["reason"]})
         return ended
 
     def supersede_lesson(self, path, fm, by):
         """Move a lesson that a newer lesson `by` (its id) replaced to the archive, linked to it, the way
-        end_lesson moves an ended one. Raises redact.SecretRefused, leaving the lesson where it was."""
-        if not path.exists():
-            return None
-        done = {**fm, "status": "superseded", "superseded_by": by,
-                "ended": {"reason": f"superseded by {by}", "by": "supersede", "time": now()}}
-        self.archive_dir.mkdir(parents=True, exist_ok=True)
-        dest, done = self.write_lesson(done, self.archive_dir / path.name)
-        path.unlink(missing_ok=True)
-        self.append_log({"action": "supersede", "id": fm["id"], "by": by})
+        end_lesson moves an ended one: under the lessons lock, on the lesson as it is by then, so a change another
+        session made meanwhile is kept. Returns the archived path, or None if it was already gone or ended. Raises
+        redact.SecretRefused, leaving the lesson where it was."""
+        with self.locked():
+            cur = self._fresh(path, fm)
+            if cur is None or cur.get("status") not in ("active", "stale"):
+                return None
+            done = {**cur, "status": "superseded", "superseded_by": by,
+                    "ended": {"reason": f"superseded by {by}", "by": "supersede", "time": now()}}
+            self.archive_dir.mkdir(parents=True, exist_ok=True)
+            dest, done = self.write_lesson(done, self.archive_dir / path.name)
+            path.unlink(missing_ok=True)
+            self.append_log({"action": "supersede", "id": fm["id"], "by": by})
         return dest
 
     def write_lesson(self, fm, path=None):
@@ -407,27 +427,40 @@ class Store:
     def scrub(self, path, fm):
         """A lesson read from disk, made safe to show: secrets redacted in the file (and logged) and the
         cleaned frontmatter returned. Raises redact.SecretRefused if a field that can't be redacted holds one. A
-        file that can't be written is left as it is (see log_skipped_write); the cleaned lesson is returned anyway."""
+        file that can't be written is left as it is (see log_skipped_write); the cleaned lesson is returned anyway.
+        The file is rewritten under the lessons lock, from the lesson as it is by then; one that was ended or
+        moved meanwhile is not written back."""
         cleaned = redact.clean(fm, free=lessonfmt.FREE_TEXT)
         if cleaned != fm:
             try:
-                self.write_lesson(cleaned, path)
-                self.append_log({"action": "redact", "id": fm.get("id")})
+                with self.locked():
+                    cur = self._fresh(path, fm)
+                    if cur is not None:
+                        self.write_lesson(cur, path)  # cleaned again inside: the rewrite keeps other sessions' changes
+                        self.append_log({"action": "redact", "id": fm.get("id")})
             except OSError as e:  # shown cleaned all the same; the file keeps the secret until it can be written
                 self.log_skipped_write(fm.get("id"), "redact", e)
         return cleaned
 
     def rerender(self, path, fm):
         """Regenerate a lesson's body from its frontmatter if it drifted, and log that. True if rewritten. A file
-        that can't be written is left as it is (see log_skipped_write): the lesson still applies as read."""
+        that can't be written is left as it is (see log_skipped_write): the lesson still applies as read. The
+        rewrite is done under the lessons lock, from the lesson as it is by then; one that was ended or moved
+        meanwhile, or already put right by another session, is left alone."""
         try:
             if path.read_text(encoding="utf-8") == lessonfmt.dump(fm):
                 return False
-            self.write_lesson(fm, path)
-            self.append_log({"action": "render", "id": fm["id"]})
+            with self.locked():
+                cur = self._fresh(path, fm)
+                if cur is None or path.read_text(encoding="utf-8") == lessonfmt.dump(cur):
+                    return False
+                self.write_lesson(cur, path)
+                self.append_log({"action": "render", "id": fm["id"]})
         except OSError as e:
             self.log_skipped_write(fm.get("id"), "render", e)
             return False
+        except redact.SecretRefused:
+            return False  # session start reports the lesson that can't be made safe
         return True
 
     def record_violation(self, lesson_id, how, what):

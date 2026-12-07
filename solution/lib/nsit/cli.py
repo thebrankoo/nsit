@@ -370,9 +370,12 @@ def end(store, args, stdout, stderr):
         stderr.write(_person_only("nsit end", path, fm, store, "lift"))
         return 2
     try:
-        store.end_lesson(path, fm, reason, "claude" if claude else "person")
+        done = store.end_lesson(path, fm, reason, "claude" if claude else "person")
     except redact.SecretRefused as e:
         return _refuse(stderr, e, "nsit end")
+    if done is None:  # another session ended it between the lookup and the lock
+        stdout.write(f"{fm['id']} was already ended by another session: nothing was changed.\n")
+        return 0
     stdout.write(f"Ended {fm['id']}: {fm['rule']} It is archived and will not be shown again.\n")
     return 0
 
