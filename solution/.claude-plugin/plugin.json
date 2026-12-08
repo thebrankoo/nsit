@@ -1,6 +1,6 @@
 {
   "name": "never-say-it-twice",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "author": { "name": "thebrankoo" },
   "description": "Never Say It Twice: keeps what you tell Claude once (decisions, corrections, failures) as lessons and brings them back where and when they apply."
 }
