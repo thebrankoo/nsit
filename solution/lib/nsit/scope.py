@@ -313,10 +313,52 @@ def command_matches(patterns, command):
     return False
 
 
+_PLAIN_WORD = re.compile(r"[A-Za-z0-9_./~][A-Za-z0-9_.:/@+,%-]*$")
+
+
+def _shell_words(part):
+    """The words of one command part, split at white space outside quotes. A quoted word keeps its quotes."""
+    words, cur, quote, i = [], [], None, 0
+    while i < len(part):
+        c = part[i]
+        if c == "\\" and quote != "'" and i + 1 < len(part):
+            cur.append(part[i:i + 2])
+            i += 2
+            continue
+        if quote:
+            quote = None if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif c.isspace():
+            if cur:
+                words.append("".join(cur))
+                cur = []
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    return words + ["".join(cur)] if cur else words
+
+
+def command_words(command):
+    """What a command is told to do, in order: its program, then its plain arguments that are not flags, up to the
+    first argument that is quoted or is not a plain word (a script after `-c`, a `$(...)`, a redirect). Nothing
+    from inside quotes, heredoc bodies or flags comes back, so it names the kind of command, not what it carries."""
+    out = []
+    for word in _shell_words(main_part(command)):
+        if word.startswith("-"):
+            continue
+        if not _PLAIN_WORD.match(word):
+            break
+        out.append(word)
+    return out
+
+
 def command_hint(command):
     """A command regex a lesson about `command` could use: the program and what it is told to do (its first
-    argument that is not a flag, and the next one after `run` or `exec`), as one pattern."""
-    tokens = [t for t in main_part(command).split() if not t.startswith("-")]
+    argument that is not a flag, and the next one after `run` or `exec`), as one pattern. Built from plain words
+    only (see command_words), never from quoted text."""
+    tokens = command_words(command)
     head = tokens[:1]
     if len(tokens) > 1:
         head += tokens[1:3] if tokens[1] in ("run", "exec", "run-script") else tokens[1:2]
