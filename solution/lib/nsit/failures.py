@@ -15,7 +15,7 @@ import json
 import re
 
 from . import redact, scope
-from .store import _locked, _write_atomic, now
+from .store import _locked, _write_atomic, now, session_folder
 
 FILE = "failures.json"
 LOCK = "failures.lock"
@@ -205,6 +205,15 @@ def get(store, failure_id):
 def latest(store, session):
     """The newest failure of the session, or None."""
     return next((e for e in reversed(_load(store)) if e.get("session") == session), None)
+
+
+def pending(store, commands):
+    """This session's failures that have no lesson yet and whose command one of the `commands` regexes matches
+    (#67). The session is the store's own: compared by its folder name, as the CLI only knows that."""
+    mine = store.session_dir.name
+    return [e for e in _load(store)
+            if session_folder(e.get("session")) == mine and not e.get("lesson")
+            and scope.command_matches(commands, e.get("command") or "")]
 
 
 def fixed_by(store, session, command):
