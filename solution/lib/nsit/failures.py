@@ -29,12 +29,14 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _STATUS = re.compile(r"^exit code:? \d+$", re.I)
 _ERRORISH = re.compile(r"error|err!|fail|fatal|not found|no such|cannot|can't|denied|missing|invalid|unknown|"
                        r"unable|refused|timed out|traceback|exception|panic", re.I)
-_WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./:@-]*")
 # commands that only look at things: failing is no news (a path was missing) and succeeding is no way of doing
 # what a failed command tried, so neither side is kept or compared
 _LOOKING = {"cat", "ls", "head", "tail", "less", "more", "grep", "rg", "echo", "pwd", "which", "type", "find",
             "wc", "stat", "file", "diff", "tree", "printf", "test", "["}
-_FILLER = {"run", "exec", "x", "dlx", "the", "and"}  # words that say nothing about what a command does
+_PM = "pm"  # what `_kind` calls the package managers, which stand in for each other
+_PACKAGE_MANAGERS = {"npm", "pnpm", "yarn", "npx"}
+_NESTED = {"gh", "docker", "kubectl", "aws", "gcloud", "az", "heroku", "helm"}  # programs whose subcommand has one
+_FILLER = {"run", "run-script", "exec", "x", "dlx"}  # package-manager words that say nothing about what is run (see `_kind`)
 
 
 def _text(error):
@@ -90,22 +92,39 @@ def _fingerprint(command, error):
     return _squash(command).lower() + "\n" + re.sub(r"\d+", "N", _squash(error).lower())
 
 
-def _words(command):
-    """The words of what a command does: those of its main part (not a `cd` before it, not `FOO=1` or `sudo`),
-    without flags and without the program itself."""
-    tokens = _WORD.findall(scope.main_part(command))
-    return {t.lower() for t in tokens[1:] if not t.startswith("-") and t.lower() not in _FILLER}
+def _kind(command):
+    """What kind of command it is: (program, arguments), from the plain words of its main part (see
+    scope.command_words), not the quoted text. The package managers are one program, `_PM`, and `run`, `exec`,
+    `dlx` and the like do not count as arguments: `npm run test:unit` and `pnpm test` both ask for `test`."""
+    words = scope.command_words(command)
+    if not words:
+        return "", ()
+    program = words[0].rsplit("/", 1)[-1].lower()
+    if program in _PACKAGE_MANAGERS:
+        return _PM, tuple(w.lower() for w in words[1:] if w.lower() not in _FILLER)[:2]
+    return program, tuple(w.lower() for w in words[1:])[:2 if program in _NESTED else 1]
+
+
+def _alike(a, b):
+    """Two package-manager arguments that name the same thing: equal, or one inside the other (`test`, `vitest`)."""
+    return a == b or (min(len(a), len(b)) >= 4 and (a in b or b in a))
 
 
 def similar(failed, worked):
-    """True if `worked` reads like another way of doing what `failed` tried: a different command that shares
-    a word with it (`test` in `npm test` and `vitest` in `pnpm vitest run`)."""
+    """True if `worked` reads like another way of doing what `failed` tried: a different command of the same kind.
+    That is the same program and subcommand (`git push origin main` after `git push`, not `git status`), or
+    another package manager (`npm test` then `pnpm vitest run` or `npm run test:unit`). Words inside quotes,
+    heredocs and flag values say nothing. When in doubt there is no offer."""
     if _kept_command(failed) == _kept_command(worked):
         return False
     if _looks(worked):
         return False
-    return any(a == b or (min(len(a), len(b)) >= 4 and (a in b or b in a))
-               for a in _words(failed) for b in _words(worked))
+    (prog_a, args_a), (prog_b, args_b) = _kind(failed), _kind(worked)
+    if not prog_a or prog_a != prog_b or not args_a or not args_b:
+        return False
+    if prog_a == _PM:
+        return any(_alike(a, b) for a in args_a for b in args_b)
+    return all(a == b for a, b in zip(args_a, args_b))
 
 
 def _load(store):
