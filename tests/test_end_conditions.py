@@ -1,8 +1,10 @@
 """Issue #9: a lesson ends when its end condition is met (and not before), moves to lessons/archive/ with the
 reason, and is never shown again. Real git, a clock set through NSIT_NOW."""
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 from harness import PLUGIN, PluginTest, Result, Session, lesson, split_listing
@@ -177,19 +179,12 @@ class BranchMerged(EndTest):
         self.assertIn("L-0001", s.bash_ok("git merge feature/later").context())
 
 
-
 class MergedIntoTheMainLine(EndTest):
     """Issue #63: branch_merged means merged into the project's main line, not only into the checked-out branch."""
 
     def setUp(self):
         super().setUp()
         self.commit_on_branch()
-        self.worktrees = []
-
-    def tearDown(self):
-        super().tearDown()
-        for d in self.worktrees:
-            subprocess.run(["rm", "-rf", d])
 
     def work_branch(self, name="work"):
         self.git("checkout", "-q", "-b", name)
@@ -197,9 +192,9 @@ class MergedIntoTheMainLine(EndTest):
 
     def merge_in_a_worktree(self, into, branch=BRANCH):
         """Merge `branch` into `into` from a separate worktree, leaving the checked-out branch alone."""
-        import tempfile
-        d = tempfile.mkdtemp(prefix="nsit-wt-") + "/wt"
-        self.worktrees.append(d.rsplit("/", 1)[0])
+        parent = tempfile.mkdtemp(prefix="nsit-wt-")
+        self.addCleanup(shutil.rmtree, parent, True)
+        d = f"{parent}/wt"
         self.git("worktree", "add", "-q", d, into)
         r = subprocess.run(GIT + ["merge", "-q", "--no-ff", "-m", "Merge the pricing redesign", branch],
                            cwd=d, capture_output=True, text=True)
@@ -251,6 +246,25 @@ class MergedIntoTheMainLine(EndTest):
         self.assertEqual(s.bash_ok("git checkout work").out, "")
         self.assertEqual(Session(self.project).start().context().count("ended"), 0)
         self.assertEqual(self.archived(), [])
+        self.assertEqual(len(self.project.lesson_files()), 1)
+
+    def test_a_branch_already_merged_into_main_is_refused_while_another_branch_is_checked_out(self):
+        self.git("merge", "-q", "--no-ff", "-m", "merge", BRANCH)
+        self.work_branch()
+        s = Session(self.project)
+        s.start()
+        s.say("go")
+        r = s.add(until(kind="branch_merged", branch=BRANCH))
+        self.assertEqual(r.code, 2, r)
+        self.assertIn("already", r.err)
+        self.assertEqual(self.project.lesson_files(), [])
+
+    def test_main_is_the_main_line_when_master_exists_too(self):
+        self.git("branch", "master", self.trunk)
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.work_branch()
+        self.merge_in_a_worktree("master")  # merged into master only: the first that exists is main
+        self.assertEqual(s.bash_ok("git checkout work").out, "")
         self.assertEqual(len(self.project.lesson_files()), 1)
 
     def test_a_repo_with_only_master_is_read_too(self):

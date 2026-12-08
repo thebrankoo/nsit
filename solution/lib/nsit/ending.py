@@ -119,7 +119,8 @@ class GitState:
 
     @cached_property
     def merges(self):
-        """[(parents after the first, short hash, subject)] of the merge commits, newest first."""
+        """[(parents after the first, short hash, subject)] of the merge commits of the checked-out branch and of the
+        main line, newest first, each once."""
         window = [f"--since={self.since:%Y-%m-%d %H:%M:%S +0000}"] if self.since else []
         # HEAD and the main line in one log: git lists each commit once, so there are no duplicates
         revs = ["HEAD", self.main_line] if self.main_line else []
@@ -169,6 +170,7 @@ class GitState:
         return None
 
     def is_ancestor(self, commit):
+        """Whether the commit is part of the checked-out branch or of the main line."""
         return self.part_of(commit) is not None
 
 

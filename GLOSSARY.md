@@ -85,6 +85,10 @@ _Avoid_: global rule
 The condition under which a lesson stops applying: a branch merged, a date, a path that appears or goes away (checked by the plugin), or a text only Claude can judge (`nsit end`).
 _Avoid_: expiry, TTL
 
+**Main line**:
+The branch a project's finished work lands on: local `main` or `master`, else what `origin/HEAD` points to (the first that exists). A `branch_merged` end condition holds when the branch is merged into the checked-out branch or into the main line, so a merge made in another worktree or while another branch is checked out counts.
+_Avoid_: trunk, default branch
+
 **Stale**:
 Said of a lesson or instruction whose anchors (paths it names) no longer exist, with no rename in git's history to follow. A stale lesson is not applied; it comes back by itself when its paths do.
 _Avoid_: outdated, expired
