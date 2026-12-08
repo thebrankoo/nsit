@@ -4,7 +4,7 @@
 
 nsit keeps what you tell Claude (decisions, corrections, failed commands) as **lessons**. It shows each lesson again only where it applies, in later sessions too. For the words it uses, see [`GLOSSARY.md`](GLOSSARY.md). For why it works the way it does, see [`docs/adr/`](docs/adr/).
 
-**On this page:** [In short](#in-short) · [How it works](#how-it-works) · [Install](#install) · [Commands](#commands) · [What it writes](#what-it-writes-and-where) · [Working with lessons](#working-with-lessons) · [Safety and privacy](#safety-and-privacy) · [Limits](#size-limits) · [Develop](#develop-and-test)
+**On this page:** [In short](#in-short) · [Capabilities](#capabilities) · [How it works](#how-it-works) · [Install](#install) · [Commands](#commands) · [What it writes](#what-it-writes-and-where) · [Working with lessons](#working-with-lessons) · [Safety and privacy](#safety-and-privacy) · [Limits](#size-limits) · [Develop](#develop-and-test)
 
 ---
 
@@ -27,6 +27,58 @@ nsit turns it into a lesson in your project. From then on it does five things:
 | **Tidy** | Ends lessons that are over, and refuses lessons that conflict or repeat. |
 
 There is nothing to configure. Install it and work as usual.
+
+---
+
+## Capabilities
+
+The full list of what nsit does in version 1.0.1.
+
+**Catch lessons**
+
+- Finds decisions, corrections and temporary rules in what you type, with phrase patterns and a background Haiku check (`NSIT_JUDGE=off` turns the model off).
+- Notices when you say something again that Claude had treated as a one-off, and records it the second time.
+- Learns from failures: a command that failed and then worked is kept with its error as evidence. A look-only command that fails is not kept, and a fix is offered only for the same kind of command.
+- Keeps an unrecorded remark as a draft, so nothing you said is lost.
+- Only what you type teaches: background agents, other sessions, scheduled tasks and `/loop` runs never create lessons.
+
+**Show lessons at the right place**
+
+- Four scopes: always on, paths (globs), commands (regexes) and tasks (keywords).
+- Always-on lessons reach every subagent too.
+- A command's lessons show the first time it runs, and again next to its errors.
+- Each lesson is one short line, at most 5 at a time, so the context stays small.
+- Lessons come back after compaction and in later sessions.
+
+**Enforce them**
+
+- Three modes: `remind`, `gate` (refuses the first in-scope edit once) and `block` (refuses every action that breaks a checkable rule).
+- A repeated break moves a lesson up one mode.
+- "Never" and "must not" rules start strict when the plugin can check them, and leave-alone rules on paths start in `block`.
+- Only you lift a `gate` or `block` lesson. Claude cannot end, rewrite or replace one.
+
+**Keep the lessons tidy**
+
+- Refuses a lesson that conflicts with or repeats an active one. Claude then replaces it, rewrites it or keeps both.
+- Ends lessons by themselves on a condition: branch merged, a date, a path that appears or goes away. Ended lessons are archived with the reason.
+- Reports stale lessons and `CLAUDE.md` lines that name paths that no longer exist, and follows renames through git.
+- Fixes `CLAUDE.md` and `.claude/rules/` lines in place when a lesson contradicts them. Nothing is appended, and you approve each edit.
+- Gives every lesson a unique id and renumbers duplicates after a merge.
+- Merges the history log across branches without conflicts.
+
+**Commands and skills**
+
+- `nsit add`, `skip`, `discard`, `end`, `list`, `fix-instructions` and `help`.
+- Skills: `record-lesson` and `fix-instructions`.
+
+**Safety and privacy**
+
+- Redacts secrets before anything is written and refuses a lesson that still holds one.
+- Keeps everything in the project under `.claude/nsit/`, as plain files you can review and edit. Lessons and the log are committed, drafts and session state are gitignored.
+- Never follows symlinks in its store.
+- Caps the size of every field and everything it shows Claude.
+- Has no server and no API key. The only thing that leaves your machine is the background model check, through your Claude Code login.
+- Needs only `python3`. `git` is optional.
 
 ---
 
