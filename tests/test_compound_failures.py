@@ -119,8 +119,8 @@ class WhatARecordedLessonCovers(CompoundTest):
         self.assertIn("test:unit", s2.bash_failed("cat > a.js <<EOF\nx\nEOF\nnpm test", NPM_ERR).context())
 
     def test_the_command_that_opens_a_heredoc_is_still_a_part(self):
-        self.s.bash_failed("npm test; cat > log <<EOF\nlater\nEOF", NPM_ERR)
-        self.assertEqual(self.kept_failures()[0]["command"], "cat > log <<EOF")
+        self.s.bash_failed("npm test; tee log <<EOF\nlater\nEOF", NPM_ERR)
+        self.assertEqual(self.kept_failures()[0]["command"], "tee log <<EOF")
         self.s.bash_failed("cat > a.js <<-'EOF'\n\tx\n\tEOF\nnpm test", NPM_ERR)
         self.assertEqual(self.kept_failures()[1]["command"], "npm test")
 
