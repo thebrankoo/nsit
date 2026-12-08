@@ -3,7 +3,7 @@
 A lesson's `until` is one of five kinds (lesson.UNTIL_FIELD). The plugin checks four itself, at session start and
 after a Bash command that moves the work (`git merge`, `pull`, `checkout`, `switch`):
 
-    branch_merged   the branch is merged into the checked-out branch
+    branch_merged   the branch is merged into the checked-out branch or into the main line (main, master, origin/HEAD)
     date            that day has come (UTC, clock set by NSIT_NOW)
     path_exists     the path now exists in the project
     path_missing    the path is gone from the project
@@ -119,9 +119,13 @@ class GitState:
 
     @cached_property
     def merges(self):
-        """[(parents after the first, short hash, subject)] of the merge commits, newest first."""
+        """[(parents after the first, short hash, subject)] of the merge commits of the checked-out branch and of the
+        main line, newest first, each once."""
         window = [f"--since={self.since:%Y-%m-%d %H:%M:%S +0000}"] if self.since else []
-        log = _git(self.root, "log", "--merges", "-n", str(MERGES_LOOKED_AT), *window, "--format=%H %P%x09%h%x09%s")
+        # HEAD and the main line in one log: git lists each commit once, so there are no duplicates
+        revs = ["HEAD", self.main_line] if self.main_line else []
+        log = _git(self.root, "log", "--merges", "-n", str(MERGES_LOOKED_AT), *window, "--format=%H %P%x09%h%x09%s",
+                   *revs, "--")
         out = []
         for line in (log or "").splitlines():
             hashes, _, rest = line.partition("\t")
@@ -140,19 +144,34 @@ class GitState:
         return tips
 
     @cached_property
+    def main_line(self):
+        """The ref of the project's main line: local main or master, else what origin/HEAD points to, whichever
+        exists first. None if there is none (no such branch, no origin), so the check then reads HEAD alone."""
+        for name in ("main", "master"):
+            if name in self.tips:
+                return f"refs/heads/{name}"
+        target = (_git(self.root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD") or "").strip()
+        if target and _git(self.root, "rev-parse", "--verify", "-q", f"{target}^{{commit}}") is not None:
+            return target
+        return None
+
+    @cached_property
     def branch(self):
         """The checked-out branch, or None when HEAD is detached."""
         out = _git(self.root, "symbolic-ref", "--short", "-q", "HEAD")
         return out.strip() if out else None
 
-    @cached_property
-    def here(self):
-        """The short hash of the checked-out commit."""
-        return (_git(self.root, "rev-parse", "--short", "HEAD") or "").strip()
+    def part_of(self, commit):
+        """(what it is part of, short hash of that tip) for the checked-out branch, else the main line; None if of
+        neither. Per commit, not kept: it is fast."""
+        for rev, name in (("HEAD", "the checked-out branch"), (self.main_line, "the main line")):
+            if rev and _git(self.root, "merge-base", "--is-ancestor", commit, rev) is not None:
+                return name, (_git(self.root, "rev-parse", "--short", rev) or "").strip()
+        return None
 
     def is_ancestor(self, commit):
-        """Whether the commit is part of the checked-out branch. Per commit, not kept: it is fast."""
-        return _git(self.root, "merge-base", "--is-ancestor", commit, "HEAD") is not None
+        """Whether the commit is part of the checked-out branch or of the main line."""
+        return self.part_of(commit) is not None
 
 
 def _kind(fm):
@@ -182,7 +201,8 @@ def _recorded(fm):
 def _branch_merged(until, git):
     """The merge commit that brought the branch in (found by its second parent, else by its message, so a branch
     deleted after the merge still counts), or else a fast-forward: the branch has moved since the lesson was
-    recorded and its tip is now part of the checked-out branch."""
+    recorded and its tip is now part of the checked-out branch or of the main line. Both histories are read, so a
+    merge made in another worktree, or while another branch is checked out, counts."""
     branch = until["branch"]
     tip = git.tips.get(branch)
     for parents, short, subject in git.merges:
@@ -190,8 +210,10 @@ def _branch_merged(until, git):
             return f"merged in {short}: {subject}"
     base = until.get("base")
     if tip and base != NO_BRANCH_YET and not (base and tip.startswith(base)) and git.branch != branch \
-            and git.is_ancestor(tip):
-        return f"branch {branch} is part of the checked-out branch (fast-forward, now at {git.here})"
+            and git.main_line != f"refs/heads/{branch}":
+        part = git.part_of(tip)
+        if part:
+            return f"branch {branch} is part of {part[0]} (fast-forward, now at {part[1]})"
     return None
 
 
