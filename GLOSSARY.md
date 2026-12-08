@@ -64,7 +64,7 @@ Who said a lesson, when, in which session, and their words.
 _Avoid_: origin, provenance
 
 **Failure**:
-A Bash command that failed, kept with its error line (`F-0001`), unless every part of it only looks at things (`ls`, `grep`, `cat`...). It becomes a lesson only when Claude records one from it.
+A Bash command that failed, kept with its error line (`F-0001`), unless every part of it only looks at things (`ls`, `grep`, `cat`...). It becomes a lesson only when Claude records one from it, naming it (`from_failure`) or, when exactly one failure of the session matches the lesson's scope, leaving the id out.
 _Avoid_: error log
 
 **Evidence**:

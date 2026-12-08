@@ -199,8 +199,11 @@ class RecordingIt(FailureTest):
         s2 = Session(self.project)
         s2.start()
         s2.say("go")
-        r = s2.add(failure_lesson(from_failure=None, rule="Third rule about npm test."))
+        s2.bash_failed("npm run build", NPM_ERR)  # F-0002: a failure without a lesson, in another session
+        r = self.s.add(failure_lesson(from_failure=None, rule="Third rule.", scope={"commands": ["^npm run build"]}))
         self.assertNotEqual(r.code, 0)
+        self.assertNotIn('"lesson": null', (self.project.store / "failures.json").read_text().split("F-0002")[0])
+        self.assertIn('"lesson": null', (self.project.store / "failures.json").read_text().split("F-0002")[1])
 
     def test_a_covered_failure_is_not_proposed_again(self):
         self.fail_then_fix()

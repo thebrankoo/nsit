@@ -120,7 +120,7 @@ def add(store, args, stdin, stdout, stderr):
                 failure = _pending_failure(store, data, stderr)
                 if failure is None:
                     return 2
-            if from_failure is not None:
+            elif from_failure is not None:
                 failure = failures.get(store, from_failure) if isinstance(from_failure, str) else None
                 if failure is None:
                     stderr.write(f"nsit add: nothing was recorded. There is no failure {from_failure!r}: use the id "
