@@ -2,7 +2,7 @@
 
 A lesson carries `violations`, an integer. It goes up when an action goes against the lesson and when the person says it again. At 2 a lesson that is not already in block moves up: to block if the plugin can check an action against it, otherwise to gate. Each violation and each escalation is a line in `log.jsonl`, so the reason a lesson escalated can be read back.
 
-**Checkable** means the lesson names a command regex and forbids that command (see below), a `target` with a `polarity`, or paths with a rule to leave them alone ("do not change", "leave it alone", "frozen", "read-only", read from the rule only). Only a checkable lesson is ever blocked; a rule the plugin can't judge is shown (gate) but never refused on a guess. A rule stated with "never" or "must not" starts in block when it is checkable, in gate when it is not.
+**Checkable** means the lesson names a command regex and forbids that command (see below), a `target` with a `polarity`, or paths with a rule to leave them alone ("do not change", "leave it alone", "frozen", "read-only", read from the rule only). Only a checkable lesson is ever blocked; a rule the plugin can't judge is shown (gate) but never refused on a guess. A rule stated with "never" or "must not" starts in block when it is checkable, in gate when it is not. A checkable leave-alone rule on paths counts as stated with "never" (#62): in remind it would be shown only after the first forbidden edit, so it starts in block. A path rule that is not a leave-alone rule ("use integer cents in `src/billing/`") stays in remind, and a leave-alone rule with no `scope.paths` does not start in block.
 
 **What breaks a lesson**, judged on the action only (never on Claude's intent):
 

@@ -11,6 +11,8 @@ NO_NPM = lesson(rule="Use pnpm, not npm, to install packages.", why="npm rewrite
                 scope={"commands": ["^npm (i|install|add)( |$)"]})
 CONVENTION = lesson(rule="Billing code keeps money as integer cents.", scope={"paths": ["src/billing/**"]})
 PRICING = "src/pages/pricing/Plans.tsx"
+LEGACY = {**FREEZE, "rule": "Do not change files in src/legacy/.", "scope": {"paths": ["src/legacy/**"]},
+          "source": {"by": "user", "words": "Don't touch src/legacy/ until feature/redesign is merged"}}
 
 
 def decision(result):
@@ -87,14 +89,12 @@ class StartingMode(Base):
         self.assertIn("L-0001", reason)
 
     def test_a_checkable_leave_alone_rule_starts_in_block_without_never(self):
-        r = self.add({**FREEZE, "rule": "Do not change files in src/legacy/.", "scope": {"paths": ["src/legacy/**"]},
-                      "source": {"by": "user", "words": "Don't touch src/legacy/ until feature/redesign is merged"}})
+        r = self.add(LEGACY)
         self.assertEqual(self.mode(), "block")
         self.assertIn("refused every time", r.out)
 
     def test_the_first_and_second_write_to_a_leave_alone_path_are_refused(self):
-        self.add({**FREEZE, "rule": "Do not change files in src/legacy/.", "scope": {"paths": ["src/legacy/**"]},
-                  "source": {"by": "user", "words": "Don't touch src/legacy/ until feature/redesign is merged"}})
+        self.add(LEGACY)
         later = Session(self.project)
         later.start()
         for _ in range(2):

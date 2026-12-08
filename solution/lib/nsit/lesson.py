@@ -193,6 +193,12 @@ def forbids_command(fm):
     return bool(FORBIDS.search(f"{fm.get('rule') or ''} {words or ''}"))
 
 
+def freezes_paths(fm):
+    """True if the lesson has paths and its rule is to leave the files in them alone ("Do not change files in
+    src/legacy/"). The plugin can check an edit against that."""
+    return bool((fm.get("scope") or {}).get("paths") and is_freeze(fm))
+
+
 def checkable(fm):
     """True if the plugin can tell from an action whether it breaks the lesson: the lesson names a command
     regex and forbids the command (forbids_command), or a target with a polarity, or paths and the rule is to
@@ -200,7 +206,7 @@ def checkable(fm):
     target). Only such a lesson is ever blocked; any other caps at gate."""
     scope = fm.get("scope") or {}
     return bool((scope.get("commands") and forbids_command(fm)) or (fm.get("target") and fm.get("polarity"))
-                or (scope.get("paths") and is_freeze(fm)))
+                or freezes_paths(fm))
 
 
 def states_never(rule, words):
@@ -208,15 +214,9 @@ def states_never(rule, words):
     return bool(NEVER.search(f"{rule or ''} {words or ''}"))
 
 
-def _is_checkable_freeze(fm):
-    """True if the rule is to leave the files in its paths alone. The plugin can check that, so the lesson counts
-    as stated with "never": it starts in block. Remind would show it only after the first forbidden edit."""
-    return bool((fm.get("scope") or {}).get("paths") and is_freeze(fm))
-
-
 def hardest_mode(fm):
-    """The mode a lesson that keeps being broken (or is stated with "never") rises to: block if it can be
-    checked, else gate."""
+    """The mode a lesson that keeps being broken (or is stated with "never", or is a checkable leave-alone rule)
+    rises to: block if it can be checked, else gate."""
     return "block" if checkable(fm) else "gate"
 
 
@@ -287,7 +287,9 @@ def from_input(data, turn, lesson_id, time, failure=None):
         "polarity": polarity,
         "evidence": evidence,
     }
-    if states_never(rule, source["words"]) or _is_checkable_freeze(fm):
+    # A leave-alone rule on paths counts as stated with "never": remind would show it only after the first
+    # forbidden edit, and the plugin can check it.
+    if states_never(rule, source["words"]) or freezes_paths(fm):
         fm["mode"] = hardest_mode(fm)
     return fm
 
