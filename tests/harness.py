@@ -10,6 +10,7 @@ their own (test_approve_shell, test_lessons_read_once, test_end_conditions, test
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -143,7 +144,7 @@ class Project:
         """Change a lesson's mode by hand, the way a person editing the file would."""
         path = next(f for f in self.lesson_files() if f.name.startswith(lesson_id))
         text = path.read_text()
-        path.write_text(text.replace('mode: "remind"', f'mode: "{mode}"', 1))
+        path.write_text(re.sub(r'mode: "\w+"', f'mode: "{mode}"', text, count=1))
 
     def field(self, lesson_id, key):
         """One frontmatter value of a lesson file, as written (`mode`, `violations`, ...)."""
