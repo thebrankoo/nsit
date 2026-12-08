@@ -50,7 +50,7 @@ Fields:
   - `"tasks"`: 2 to 5 lowercase keywords for when the person's message is about it, e.g. `["checkout", "cart"]`;
   - `{"always": true}` only for a rule that truly applies everywhere in the project. Always-on lessons are shown at every session start and to every subagent when it starts, so keep them few.
 - `until` (optional): when it stops applying. Prefer a kind the plugin checks itself; it ends the lesson for you, at session start and after `git merge`, `pull` or `checkout`:
-  - `{"kind": "branch_merged", "branch": "feature/redesign"}`: the branch is merged;
+  - `{"kind": "branch_merged", "branch": "feature/redesign"}`: the branch is merged into the checked-out branch or into the main line (`main`, `master`, or `origin/HEAD`);
   - `{"kind": "date", "date": "2026-12-24"}`: that day has come (UTC);
   - `{"kind": "path_exists", "path": "docs/migration-done.md"}` or `{"kind": "path_missing", "path": "src/legacy"}`: a path inside the project appears or goes away;
   - plain text (`"until the vendor confirms the API freeze"`) for what only you can judge. It is shown with the lesson, and you end the lesson yourself when it is true (below).

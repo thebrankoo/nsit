@@ -177,6 +177,123 @@ class BranchMerged(EndTest):
         self.assertIn("L-0001", s.bash_ok("git merge feature/later").context())
 
 
+
+class MergedIntoTheMainLine(EndTest):
+    """Issue #63: branch_merged means merged into the project's main line, not only into the checked-out branch."""
+
+    def setUp(self):
+        super().setUp()
+        self.commit_on_branch()
+        self.worktrees = []
+
+    def tearDown(self):
+        super().tearDown()
+        for d in self.worktrees:
+            subprocess.run(["rm", "-rf", d])
+
+    def work_branch(self, name="work"):
+        self.git("checkout", "-q", "-b", name)
+        return name
+
+    def merge_in_a_worktree(self, into, branch=BRANCH):
+        """Merge `branch` into `into` from a separate worktree, leaving the checked-out branch alone."""
+        import tempfile
+        d = tempfile.mkdtemp(prefix="nsit-wt-") + "/wt"
+        self.worktrees.append(d.rsplit("/", 1)[0])
+        self.git("worktree", "add", "-q", d, into)
+        r = subprocess.run(GIT + ["merge", "-q", "--no-ff", "-m", "Merge the pricing redesign", branch],
+                           cwd=d, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r)
+        merge = subprocess.run(["git", "-C", d, "rev-parse", "--short", "HEAD"], capture_output=True,
+                               text=True).stdout.strip()
+        self.git("worktree", "remove", "--force", d)
+        return merge
+
+    def assertEnds(self, s, command="git checkout work"):
+        self.assertIn("L-0001", s.bash_ok(command).context())
+        self.assertEqual(self.project.lesson_files(), [])
+        (archived,) = self.archived()
+        return archived.read_text()
+
+    def test_a_merge_into_main_made_in_another_worktree_ends_it_while_another_branch_is_checked_out(self):
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.work_branch()
+        merge = self.merge_in_a_worktree(self.trunk)
+        ctx = Session(self.project).start().context()
+        self.assertIn("L-0001", ctx)
+        self.assertEqual(self.project.lesson_files(), [])
+        (archived,) = self.archived()
+        self.assertIn(merge, archived.read_text())
+
+    def test_a_merge_made_by_checking_out_main_and_back_ends_it(self):
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.work_branch()
+        self.git("checkout", "-q", self.trunk)
+        self.git("merge", "-q", "--no-ff", "-m", "Merge the pricing redesign", BRANCH)
+        merge = self.git("rev-parse", "--short", "HEAD").strip()
+        self.git("checkout", "-q", "work")
+        self.assertIn(merge, self.assertEnds(s))
+
+    def test_a_fast_forward_of_main_ends_it_while_another_branch_is_checked_out(self):
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.work_branch()
+        self.git("branch", "-f", self.trunk, BRANCH)  # main fast-forwarded to the branch's tip
+        tip = self.git("rev-parse", "--short", self.trunk).strip()
+        text = self.assertEnds(s)
+        self.assertIn("the main line", text)
+        self.assertIn(tip, text)
+
+    def test_a_merge_into_another_feature_branch_only_does_not_end_it(self):
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.git("branch", "other-feature", self.trunk)
+        self.work_branch()
+        self.merge_in_a_worktree("other-feature")
+        self.assertEqual(s.bash_ok("git checkout work").out, "")
+        self.assertEqual(Session(self.project).start().context().count("ended"), 0)
+        self.assertEqual(self.archived(), [])
+        self.assertEqual(len(self.project.lesson_files()), 1)
+
+    def test_a_repo_with_only_master_is_read_too(self):
+        self.git("branch", "-m", self.trunk, "master")
+        self.trunk = "master"
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.work_branch()
+        self.merge_in_a_worktree("master")
+        self.assertEnds(s)
+
+    def test_a_repo_with_only_origin_head_is_read_too(self):
+        self.git("branch", "-m", self.trunk, "trunk")
+        self.trunk = "trunk"
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.work_branch()
+        self.merge_in_a_worktree("trunk")
+        # the remote's main line, as a clone has it: refs/remotes/origin/HEAD -> origin/trunk; no local main or master
+        self.git("update-ref", "refs/remotes/origin/trunk", "trunk")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        self.git("branch", "-m", "trunk", "gone")  # no local branch is main or master
+        self.assertEnds(s)
+
+    def test_a_detached_head_does_not_error_and_still_sees_main(self):
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.git("checkout", "-q", "--detach")
+        self.assertEqual(s.bash_ok("git checkout --detach").out, "")
+        self.assertEqual(len(self.project.lesson_files()), 1)
+        self.merge_in_a_worktree(self.trunk)
+        self.assertEnds(s, "git checkout --detach")
+
+    def test_no_main_line_to_find_behaves_as_before(self):
+        self.git("branch", "-m", self.trunk, "develop")
+        self.trunk = "develop"
+        s = self.record(until(kind="branch_merged", branch=BRANCH))
+        self.work_branch()
+        self.merge_in_a_worktree("develop")
+        self.assertEqual(s.bash_ok("git checkout work").out, "")  # develop is not a main line we know of
+        self.assertEqual(len(self.project.lesson_files()), 1)
+        self.git("checkout", "-q", "develop")
+        self.assertIn("L-0001", s.bash_ok("git checkout develop").context())
+
+
+
 # Issue #24: the hook dispatcher's own entry point, run with ending._git wrapped so the git commands an end check
 # runs can be seen. This is the one place this file looks inside the plugin; what ends is checked from outside.
 GIT_COUNTER = """
