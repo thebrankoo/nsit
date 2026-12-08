@@ -33,6 +33,13 @@ class Base(PluginTest):
         self.assertEqual(r.code, expect, r)
         return r
 
+    def add_remind(self, data):
+        """Add a lesson, then put it back to remind by hand, as a person editing the file would: a leave-alone
+        rule on a path starts in block, and these tests are about what a remind lesson does."""
+        r = self.add(data)
+        self.project.set_mode("L-0001", "remind")
+        return r
+
     def mode(self, lid="L-0001"):
         return self.project.field(lid, "mode")
 
@@ -79,15 +86,40 @@ class StartingMode(Base):
         self.assertEqual(what, "deny")
         self.assertIn("L-0001", reason)
 
+    def test_a_checkable_leave_alone_rule_starts_in_block_without_never(self):
+        r = self.add({**FREEZE, "rule": "Do not change files in src/legacy/.", "scope": {"paths": ["src/legacy/**"]},
+                      "source": {"by": "user", "words": "Don't touch src/legacy/ until feature/redesign is merged"}})
+        self.assertEqual(self.mode(), "block")
+        self.assertIn("refused every time", r.out)
+
+    def test_the_first_and_second_write_to_a_leave_alone_path_are_refused(self):
+        self.add({**FREEZE, "rule": "Do not change files in src/legacy/.", "scope": {"paths": ["src/legacy/**"]},
+                  "source": {"by": "user", "words": "Don't touch src/legacy/ until feature/redesign is merged"}})
+        later = Session(self.project)
+        later.start()
+        for _ in range(2):
+            what, reason = decision(later.pre_edit("src/legacy/old-report.js"))
+            self.assertEqual(what, "deny")
+            self.assertIn("L-0001", reason)
+
+    def test_a_path_rule_that_is_not_a_leave_alone_rule_starts_in_remind(self):
+        self.add({**CONVENTION, "rule": "Use integer cents in src/billing/."})
+        self.assertEqual(self.mode(), "remind")
+
+    def test_a_leave_alone_rule_without_a_path_scope_does_not_start_in_block(self):
+        self.add({**FREEZE, "scope": {"always": True}})
+        self.add({**FREEZE, "rule": "Leave the invoice templates alone.", "scope": {"tasks": ["invoice", "email"]}})
+        self.assertEqual((self.mode("L-0001"), self.mode("L-0002")), ("remind", "remind"))
+
     def test_never_mind_is_not_never(self):
-        self.add({**FREEZE, "source": {"by": "user", "words": "never mind the tests, leave pricing alone"}})
+        self.add({**CONVENTION, "source": {"by": "user", "words": "never mind the tests, keep money as cents"}})
         self.assertEqual(self.mode(), "remind")
 
     def test_the_message_confirms_what_the_mode_means(self):
         self.assertIn("refused every time", self.add({**FREEZE, "rule": "Never change files in src/legacy/."}).out)
 
     def test_a_lesson_without_never_wording_starts_in_remind(self):
-        self.add(FREEZE)
+        self.add(CONVENTION)
         self.add(NO_NPM)
         self.assertEqual((self.mode("L-0001"), self.mode("L-0002")), ("remind", "remind"))
         self.assertEqual(self.violations(), 0)
@@ -95,7 +127,7 @@ class StartingMode(Base):
 
 class EscalationByEdits(Base):
     def test_two_violating_edits_move_a_remind_lesson_to_block_and_the_third_is_refused_for_good(self):
-        self.add(FREEZE)
+        self.add_remind(FREEZE)
         self.assertEqual(self.s.pre_edit(PRICING).out, "")  # remind: nothing stops the first two
         first = self.s.post_edit(PRICING)
         self.assertIn("L-0001", first.context())
@@ -111,14 +143,14 @@ class EscalationByEdits(Base):
             self.assertIn("Do not change files in src/pages/pricing/.", reason)
 
     def test_every_edit_tool_counts(self):
-        self.add(FREEZE)
+        self.add_remind(FREEZE)
         self.s.post_edit(PRICING, tool="Write")
         self.s.post_edit(PRICING, tool="MultiEdit")
         self.assertEqual(self.mode(), "block")
         self.assertEqual(decision(self.s.pre_edit(PRICING, tool="NotebookEdit"))[0], "deny")
 
     def test_escalations_are_logged(self):
-        self.add(FREEZE)
+        self.add_remind(FREEZE)
         self.s.post_edit(PRICING)
         self.s.post_edit(PRICING)
         entry = next(e for e in self.project.log() if e.get("action") == "escalate")
@@ -126,7 +158,7 @@ class EscalationByEdits(Base):
                          ("L-0001", "remind", "block", 2))
 
     def test_an_edit_outside_the_scope_is_no_violation(self):
-        self.add(FREEZE)
+        self.add_remind(FREEZE)
         self.s.post_edit("src/pages/home/Home.tsx")
         self.s.post_edit("src/pages/home/Home.tsx")
         self.assertEqual((self.mode(), self.violations()), ("remind", 0))
@@ -138,26 +170,26 @@ class EscalationByEdits(Base):
         self.assertEqual((self.mode(), self.violations()), ("remind", 0))
 
     def test_a_block_lesson_that_was_never_violated_does_not_refuse_other_edits(self):
-        self.add(FREEZE)
+        self.add_remind(FREEZE)
         self.s.post_edit(PRICING)
         self.s.post_edit(PRICING)
         self.assertEqual(self.s.pre_edit("src/pages/home/Home.tsx").out, "")
 
     def test_a_gate_lesson_escalates_the_same_way(self):
-        self.add(FREEZE)
+        self.add_remind(FREEZE)
         self.project.set_mode("L-0001", "gate")
         self.s.post_edit(PRICING)
         self.s.post_edit(PRICING)
         self.assertEqual(self.mode(), "block")
 
     def test_parallel_violations_are_all_counted(self):
-        self.add(FREEZE)
+        self.add_remind(FREEZE)
         with ThreadPoolExecutor(2) as pool:
             list(pool.map(lambda _: self.s.post_edit(PRICING), range(2)))
         self.assertEqual(self.violations(), 2)
 
     def test_an_ended_lesson_is_left_alone(self):
-        self.add(FREEZE)
+        self.add_remind(FREEZE)
         path = self.project.lesson_files()[0]
         path.write_text(path.read_text().replace('status: "active"', 'status: "ended"', 1))
         self.s.post_edit(PRICING)

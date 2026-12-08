@@ -122,9 +122,9 @@ class ClaudeIsRefused(Base):
                 self.assert_refused(r, before, lid, "block", verb="change")
 
     def test_a_lesson_escalated_to_block_mid_session_is_protected_from_then_on(self):
-        lid = self.record(FREEZE)
+        lid = self.record(FREEZE, mode="remind")
         self.assertEqual(self.nsit("end", lid, "--because", "x").code, 0)  # remind: free
-        lid = self.record(FREEZE)
+        lid = self.record(FREEZE, mode="remind")
         for _ in range(2):
             self.s.pre_edit(PRICING)
             self.s.post_edit(PRICING)
@@ -190,7 +190,7 @@ class RemindStaysFree(Base):
         self.assertIn('"by": "claude"', archived.read_text())
         self.assertEqual([e for e in self.project.log() if e["action"] == "end"][-1]["by"], "claude")
 
-        b = self.record(FREEZE)
+        b = self.record(FREEZE, mode="remind")
         r = self.nsit("add", "--update", b, data={**FREEZE, "rule": "Do not touch src/pages/pricing/."})
         self.assertEqual(r.code, 0, r)
         r = self.nsit("add", "--supersedes", b, data={**FREEZE, "rule": "Leave src/pages/ alone."})

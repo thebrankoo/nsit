@@ -157,6 +157,7 @@ class EndedStaysEnded(RaceTest):
         a.start()
         a.say("leave src/pages/pricing alone until the redesign lands")
         self.assertEqual(a.add(FREEZE).code, 0)
+        self.project.set_mode("L-0001", "remind")  # a leave-alone rule on a path starts in block
         b.start()
         b.say("tidy the plans table")
         self.forced_hook(lambda: b.post_edit(PRICING), "store.Store.write_lesson",
@@ -519,6 +520,7 @@ class LockedWritesFromTwoSessions(RaceTest):
         b.start()
         a.say("leave src/pages/pricing alone until the redesign lands")
         self.assertEqual(a.add(FREEZE).code, 0)
+        self.project.set_mode("L-0001", "remind")  # a leave-alone rule on a path starts in block
         b.say("work on the project")
         rules = {f"Rule {who}{n} for its own folder.": (s, f"dir{who}{n}") for who, s in (("A", a), ("B", b))
                  for n in (1, 2)}

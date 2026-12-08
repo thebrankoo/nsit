@@ -208,6 +208,12 @@ def states_never(rule, words):
     return bool(NEVER.search(f"{rule or ''} {words or ''}"))
 
 
+def _is_checkable_freeze(fm):
+    """True if the rule is to leave the files in its paths alone. The plugin can check that, so the lesson counts
+    as stated with "never": it starts in block. Remind would show it only after the first forbidden edit."""
+    return bool((fm.get("scope") or {}).get("paths") and is_freeze(fm))
+
+
 def hardest_mode(fm):
     """The mode a lesson that keeps being broken (or is stated with "never") rises to: block if it can be
     checked, else gate."""
@@ -281,7 +287,7 @@ def from_input(data, turn, lesson_id, time, failure=None):
         "polarity": polarity,
         "evidence": evidence,
     }
-    if states_never(rule, source["words"]):
+    if states_never(rule, source["words"]) or _is_checkable_freeze(fm):
         fm["mode"] = hardest_mode(fm)
     return fm
 
