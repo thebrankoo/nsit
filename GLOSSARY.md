@@ -131,7 +131,7 @@ The refusal of the first edit in a scope whose lessons this agent has not been s
 _Avoid_: block (that is a mode that refuses every time)
 
 **Block**:
-The refusal, every time, of an action that breaks a block-mode lesson. A lesson starts in block when it is stated with "never" or "must not" and the plugin can check it, when it is a checkable leave-alone rule (a path scope and a rule to leave those files alone, e.g. "Do not change files in src/legacy/"), or reaches it by escalation. Only an action the plugin can check is blocked: a command matching the lesson's command regex, an edit under its path scope when the rule is to leave them alone, or a change or command that breaks its target.
+The refusal, every time, of an action that breaks a block-mode lesson. A lesson starts in block when the person's own words say "never" or "must not" and the plugin can check it, when it is a checkable leave-alone rule (a path scope and a rule to leave those files alone, e.g. "Do not change files in src/legacy/"), or reaches it by escalation. Only an action the plugin can check is blocked: a command matching the lesson's command regex, an edit under its path scope when the rule is to leave them alone, or a change or command that breaks its target.
 _Avoid_: gate (that refuses once)
 
 **Violation**:

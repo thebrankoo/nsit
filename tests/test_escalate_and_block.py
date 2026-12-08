@@ -51,7 +51,8 @@ class Base(PluginTest):
 
 class StartingMode(Base):
     def test_a_never_lesson_with_a_path_scope_starts_in_block(self):
-        self.add({**FREEZE, "rule": "Never change files in src/legacy/.", "scope": {"paths": ["src/legacy/**"]}})
+        self.add({**FREEZE, "rule": "Never change files in src/legacy/.", "scope": {"paths": ["src/legacy/**"]},
+                  "source": {"by": "user", "words": "never change files in src/legacy"}})
         self.assertEqual(self.mode(), "block")
 
     def test_must_not_in_the_persons_words_counts_too(self):
@@ -59,21 +60,38 @@ class StartingMode(Base):
         self.assertEqual(self.mode(), "block")
 
     def test_a_never_lesson_with_a_command_scope_starts_in_block(self):
-        self.add({**NO_NPM, "rule": "Never install with npm."})
+        self.add({**NO_NPM, "rule": "Never install with npm.", "source": {"by": "user", "words": "never use npm here"}})
         self.assertEqual(self.mode(), "block")
 
+    def test_a_never_only_in_claudes_rule_text_starts_in_remind(self):
+        self.add({**NO_NPM, "rule": "Use pnpm, never npm, to install or add packages."})
+        self.assertEqual(self.mode(), "remind")
+
+    def test_never_mind_in_the_persons_words_is_not_never(self):
+        self.add({**NO_NPM, "source": {"by": "user", "words": "never mind the tests, we use pnpm"}})
+        self.assertEqual(self.mode(), "remind")
+
+    def test_rule_only_never_with_nothing_to_check_starts_in_remind_without_the_gate_note(self):
+        r = self.add({**FREEZE, "rule": "Never use floats for money.", "scope": {"always": True},
+                      "source": {"by": "user", "words": "we keep money as cents"}})
+        self.assertEqual(self.mode(), "remind")
+        self.assertNotIn("stays at gate", r.out)
+
     def test_a_never_lesson_with_nothing_to_check_caps_at_gate(self):
-        self.add({**FREEZE, "rule": "Never use floats for money.", "scope": {"always": True}})
-        self.add({**FREEZE, "rule": "Never email customers from the invoice jobs.", "scope": {"tasks": ["invoice", "email"]}})
+        words = {"source": {"by": "user", "words": "never do this"}}
+        self.add({**FREEZE, "rule": "Never use floats for money.", "scope": {"always": True}, **words})
+        self.add({**FREEZE, "rule": "Never email customers from the invoice jobs.", "scope": {"tasks": ["invoice", "email"]}, **words})
         self.assertEqual((self.mode("L-0001"), self.mode("L-0002")), ("gate", "gate"))
 
     def test_target_plus_polarity_is_something_to_check(self):
         self.add({**FREEZE, "rule": "Never use parseFloat for money.", "scope": {"always": True},
-                  "target": "parseFloat", "polarity": "forbid"})
+                  "target": "parseFloat", "polarity": "forbid",
+                  "source": {"by": "user", "words": "never use parseFloat for money"}})
         self.assertEqual(self.mode(), "block")
 
     def test_a_never_rule_about_what_is_written_in_a_folder_is_not_checkable_by_the_folder(self):
-        r = self.add({**CONVENTION, "rule": "Never use floats for money in billing code."})
+        r = self.add({**CONVENTION, "rule": "Never use floats for money in billing code.",
+                      "source": {"by": "user", "words": "never use floats for money in billing"}})
         self.assertEqual(self.mode(), "gate")
         self.assertIn("gate", r.out)
         self.s.post_edit("src/billing/fees.js")
@@ -247,7 +265,7 @@ class Targets(Base):
 
     def test_a_target_with_no_path_scope_covers_edits_and_commands_anywhere(self):
         self.add(lesson(rule="Never skip the git hooks.", scope={"always": True}, target="--no-verify",
-                        polarity="forbid"))
+                        polarity="forbid", source={"by": "user", "words": "never skip the git hooks"}))
         self.assertEqual(self.mode(), "block")
         self.assertEqual(decision(self.s.pre_bash("git commit -m x --no-verify"))[0], "deny")
         self.assertEqual(decision(self.s.pre_edit("README.md", new_string="use --no-verify"))[0], "deny")
@@ -256,7 +274,7 @@ class Targets(Base):
 
 class Commands(Base):
     def test_a_block_lesson_refuses_a_command_that_matches_its_regex_every_time(self):
-        self.add({**NO_NPM, "rule": "Never install with npm."})
+        self.add({**NO_NPM, "rule": "Never install with npm.", "source": {"by": "user", "words": "never use npm here"}})
         for _ in range(3):
             what, reason = decision(self.s.pre_bash("npm install left-pad"))
             self.assertEqual(what, "deny")
@@ -315,7 +333,8 @@ class FailureLessonCommands(Base):
 
     def test_in_block_mode_the_working_command_goes_through_and_the_failed_one_is_refused(self):
         self.learn(rule="Never run npm test without --run.")
-        self.assertEqual(self.mode(), "block")
+        self.assertEqual(self.mode(), "remind")  # a failure lesson has no words of the person's (#69)
+        self.project.set_mode("L-0001", "block")
         self.assertIn("[nsit gate]", decision(self.s.pre_bash("npm test -- --run"))[1])  # shown once, as for any lesson
         self.assertEqual(self.s.pre_bash("npm test -- --run src/a.test.ts").out, "")
         self.assertEqual(self.s.pre_bash("cd web && npm test -- --run").out, "")

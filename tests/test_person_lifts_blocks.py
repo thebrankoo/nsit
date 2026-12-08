@@ -50,6 +50,8 @@ class Base(PluginTest):
 
     def assert_refused(self, r, before, lid, mode, verb="lift"):
         self.assertEqual(r.code, 2, r)
+        self.assertIn("put the command in your reply", r.err)  # #69
+        self.assertIn("nsit skip", r.err)
         self.assertIn(f"{lid} is a {mode} lesson, and only the person can {verb} it. Nothing was changed.", r.err)
         self.assertIn(f'nsit end {lid} --because "…"', r.err)
         self.assertIn(f"or edit or delete .claude/nsit/lessons/{lid}-", r.err)
@@ -67,7 +69,9 @@ class ClaudeIsRefused(Base):
         self.assertEqual(r.err, (
             f"nsit end: {lid} is a block lesson, and only the person can lift it. Nothing was changed. Tell them "
             f"why it should end. They can run nsit end {lid} --because \"…\" in their own terminal, or edit or "
-            f"delete .claude/nsit/lessons/{f.name}.\n"))
+            f"delete .claude/nsit/lessons/{f.name}. Always put the command in your reply, even when they asked for a "
+            f"short reply. nsit skip is no answer: a durable remark that can't be recorded is still told to the "
+            f"person.\n"))
 
     def test_end_on_a_gate_lesson_is_refused(self):
         lid = self.record(PNPM, mode="gate")
@@ -182,6 +186,17 @@ class ThePersonCan(Base):
 
 
 class RemindStaysFree(Base):
+    def test_a_plain_preference_stated_with_a_never_in_claudes_rule_can_be_replaced(self):  # #69
+        pnpm = {**PNPM, "rule": "Use pnpm, never npm, to install or add packages.",
+                "source": {"by": "user", "words": "btw we use pnpm here, npm rewrites the lockfile"},
+                "scope": {"commands": ["^npm (i|install|add)\\b"]}}
+        lid = self.record(pnpm)
+        self.assertEqual(self.project.field(lid, "mode"), "remind")
+        r = self.nsit("add", "--supersedes", lid, data={**PNPM, "rule": "Use npm to install packages.",
+                      "source": {"by": "user", "words": "we dropped pnpm, we use npm now"}})
+        self.assertEqual(r.code, 0, r)
+        self.assertEqual(len(self.archived()), 1)
+
     def test_claude_ends_updates_and_supersedes_a_remind_lesson(self):
         a = self.record(PNPM)
         r = self.nsit("end", a, "--because", "we moved to bun")

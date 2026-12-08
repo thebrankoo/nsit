@@ -209,9 +209,10 @@ def checkable(fm):
                 or freezes_paths(fm))
 
 
-def states_never(rule, words):
-    """True if the rule or the person's words say "never" or "must not"."""
-    return bool(NEVER.search(f"{rule or ''} {words or ''}"))
+def states_never(words):
+    """True if the person's words say "never" or "must not". Claude's own rule text does not count: a "never"
+    Claude chose to write must not make a plain preference start in block (#69)."""
+    return bool(NEVER.search(words or ""))
 
 
 def hardest_mode(fm):
@@ -289,7 +290,7 @@ def from_input(data, turn, lesson_id, time, failure=None):
     }
     # A leave-alone rule on paths counts as stated with "never": remind would show it only after the first
     # forbidden edit, and the plugin can check it.
-    if states_never(rule, source["words"]) or freezes_paths(fm):
+    if states_never(source["words"]) or freezes_paths(fm):
         fm["mode"] = hardest_mode(fm)
     return fm
 

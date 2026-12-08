@@ -153,7 +153,7 @@ def add(store, args, stdin, stdout, stderr):
     rel = path.relative_to(store.root)
     hard = {"block": " In block mode: an action that breaks it is refused every time.",
             "gate": " In gate mode: the first action in its scope is refused until it has been seen."}
-    if fm["mode"] == "gate" and lessonfmt.states_never(fm["rule"], fm["source"].get("words")):
+    if fm["mode"] == "gate" and lessonfmt.states_never(fm["source"].get("words")):
         hard["gate"] += (" It stays at gate because the plugin can't check an action against it: it is blocked only "
                          "with a command scope, a target and polarity, or paths and a rule to leave them alone.")
     stdout.write(f"{'Updated' if updated else 'Recorded'} {fm['id']}: {fm['rule']} ({where}).{hard.get(fm['mode'], '')} "
@@ -326,7 +326,8 @@ def _person_only(who, path, fm, store, verb):
     why = "why it should end" if verb == "lift" else "what should change and why"
     return (f"{who}: {lid} is a {fm.get('mode')} lesson, and only the person can {verb} it. Nothing was changed. "
             f"Tell them {why}. They can run nsit end {lid} --because \"…\" in their own terminal, or edit or delete "
-            f"{rel}.\n")
+            f"{rel}. Always put the command in your reply, even when they asked for a short reply. "
+            f"nsit skip is no answer: a durable remark that can't be recorded is still told to the person.\n")
 
 
 def skip(store, args, stderr):

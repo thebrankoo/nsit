@@ -62,7 +62,7 @@ Fields:
 
 
 - A rule that keeps getting broken is enforced harder: the plugin counts every action that breaks it (a command that matches its `scope.commands` when the rule forbids that command, an edit to a file under its `scope.paths` when the rule is to leave them alone or its target is broken) and every time the person says it again. At the second violation the lesson moves to **block**: the action is refused every time, not once.
-- A rule the person states with "never" or "must not" starts in block when the plugin can check it: its `scope.commands` names the command it is about (an action matching it counts as breaking it only when the rule or the person's words forbid it: "not", "never", "don't", "avoid", "instead of"; so for "use X, not Y" scope the regex to Y), or it has a target and polarity, or its `scope.paths` name files to leave alone ("do not change files in ..."). A rule to leave the files in its `scope.paths` alone ("do not change files in ...", "leave it alone") starts in block even without "never": the first forbidden edit is refused. Otherwise it starts in gate: the plugin only blocks what it can check. A rule about what to do *after* a command ("after a merge, push main") can be scoped to that command: with no forbidding wording, the command only brings the lesson up and is never refused for it.
+- A rule the person states with "never" or "must not" in their own words (a "never" only in your rule text does not count) starts in block when the plugin can check it: its `scope.commands` names the command it is about (an action matching it counts as breaking it only when the rule or the person's words forbid it: "not", "never", "don't", "avoid", "instead of"; so for "use X, not Y" scope the regex to Y), or it has a target and polarity, or its `scope.paths` name files to leave alone ("do not change files in ..."). A rule to leave the files in its `scope.paths` alone ("do not change files in ...", "leave it alone") starts in block even without "never": the first forbidden edit is refused. Otherwise it starts in gate: the plugin only blocks what it can check. A rule about what to do *after* a command ("after a merge, push main") can be scoped to that command: with no forbidding wording, the command only brings the lesson up and is never refused for it.
 - If the person says something again that a lesson already holds, the plugin tells you which lesson. Follow it, and don't record it a second time (`nsit skip --reason "already a lesson"`).
 - When an action is refused as breaking a block lesson, don't retry it or look for a way around: do it the way the lesson says, or tell the person what stops you.
 
@@ -129,7 +129,7 @@ The plugin ends a lesson whose `branch_merged`, `date`, `path_exists` or `path_m
 nsit end L-0001 --because "the vendor confirmed the API freeze on the 5th"
 ```
 
-It moves the lesson to `.claude/nsit/lessons/archive/` with the reason, and it is never shown again. The same command ends any remind lesson the person says no longer applies.
+It moves the lesson to `.claude/nsit/lessons/archive/` with the reason, and it is never shown again. The same command ends any remind lesson the person says no longer applies. A gate or block lesson only the person can end, change or replace: when `nsit` refuses, put the command in your reply, even if they asked for a short one. `nsit skip` is not the answer.
 
 A **gate** or **block** lesson is not yours to end, update or supersede: `nsit end`, `nsit add --update` and `nsit add --supersedes` refuse it when you run them, and change nothing. When its end condition has come true, or you think it no longer fits, tell the person why. They lift it from their own terminal (`nsit end <id> --because "…"`) or by editing or deleting the lesson file.
 
@@ -147,7 +147,7 @@ nsit add <<'EOF'
 EOF
 ```
 
-- `"from_failure"` is the id from the note. The plugin copies the failing command, its error line and the command that worked into the lesson as its evidence, so don't copy them yourself.
+- `"from_failure"` is the id from the note. The plugin copies the failing command, its error line and the command that worked into the lesson as its evidence, so don't copy them yourself. If you were given no id, leave `from_failure` out: when exactly one failed command of this session matches `scope.commands`, the plugin takes it.
 - A lesson with `"by": "failure"` needs `from_failure` and a `scope.commands` regex that matches the failing command. The note suggests one.
 - When the person corrected the command, record their words as usual (`"by": "user"`) and add `"from_failure"` too, so the failure stays as evidence.
 - Later, a failure of a covered command shows the lesson next to its error. In gate mode the first run of the command is refused with the lesson, and running it again is allowed.

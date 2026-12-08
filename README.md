@@ -63,7 +63,7 @@ Every lesson has a mode:
 | `gate` | Refuses the first in-scope edit once, with the lesson as the reason. |
 | `block` | Refuses every action that breaks a checkable rule. |
 
-A lesson that is broken a second time moves up one level. A rule that says "never" or "must not" starts in `block` if the plugin can check it (a command scope, a `target` with a `polarity`, or paths with a rule to leave them alone). Otherwise it starts in `gate`. A rule to leave the files in its paths alone ("do not change files in ...") starts in `block` even without "never" (ADR 0007).
+A lesson that is broken a second time moves up one level. A rule the person states with "never" or "must not" starts in `block` if the plugin can check it (a command scope, a `target` with a `polarity`, or paths with a rule to leave them alone). Otherwise it starts in `gate`. A rule to leave the files in its paths alone ("do not change files in ...") starts in `block` even without "never" (ADR 0007).
 
 ### 4. Tidy
 
