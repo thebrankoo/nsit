@@ -34,7 +34,7 @@ scope is {"paths": [globs]}, {"commands": [regexes]}, {"tasks": [keywords]} (any
 or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition: {"kind": "branch_merged", "branch": "..."}, {"kind": "date", "date": "YYYY-MM-DD"}, {"kind": "path_exists", "path": "..."}, {"kind": "path_missing", "path": "..."} or plain text for one only you can judge, which you end with nsit end), "from_draft" (the id of the draft this lesson completes), "from_failure" (the id of the failed command it was learned from: source {"by": "failure"} needs it, and scope.commands).
 "target" (the one thing the rule is about: a literal text such as "--no-verify" lets the plugin check actions against it) and "polarity" ("forbid" or "require") go together.
 Limits (a longer one is refused, nothing is written): rule 300 characters, why 600, until 200, target 80, source.by 40; at most 20 paths, 10 commands and 20 anchors, each entry 200 characters. The person's words are kept to 600.
-A rule that says "never" or "must not" starts in block mode if the plugin can check it (a command scope, a target and polarity, or paths and a rule to leave them alone), else in gate. A rule to leave the files in its paths alone ("do not change files in ...") starts in block even without "never".
+A rule the person states with "never" or "must not" starts in block mode if the plugin can check it (a command scope, a target and polarity, or paths and a rule to leave them alone), else in gate. A rule to leave the files in its paths alone ("do not change files in ...") starts in block even without "never".
 """
 
 
@@ -153,7 +153,7 @@ def add(store, args, stdin, stdout, stderr):
     rel = path.relative_to(store.root)
     hard = {"block": " In block mode: an action that breaks it is refused every time.",
             "gate": " In gate mode: the first action in its scope is refused until it has been seen."}
-    if fm["mode"] == "gate" and lessonfmt.states_never(fm["rule"], fm["source"].get("words")):
+    if fm["mode"] == "gate" and lessonfmt.states_never(fm["source"].get("words")):
         hard["gate"] += (" It stays at gate because the plugin can't check an action against it: it is blocked only "
                          "with a command scope, a target and polarity, or paths and a rule to leave them alone.")
     stdout.write(f"{'Updated' if updated else 'Recorded'} {fm['id']}: {fm['rule']} ({where}).{hard.get(fm['mode'], '')} "
@@ -326,7 +326,8 @@ def _person_only(who, path, fm, store, verb):
     why = "why it should end" if verb == "lift" else "what should change and why"
     return (f"{who}: {lid} is a {fm.get('mode')} lesson, and only the person can {verb} it. Nothing was changed. "
             f"Tell them {why}. They can run nsit end {lid} --because \"…\" in their own terminal, or edit or delete "
-            f"{rel}.\n")
+            f"{rel}. Always put the command in your reply, even when they asked for a short reply. "
+            f"nsit skip is no answer: a durable remark that can't be recorded is still told to the person.\n")
 
 
 def skip(store, args, stderr):
