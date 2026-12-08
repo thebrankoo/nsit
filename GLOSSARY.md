@@ -64,11 +64,11 @@ Who said a lesson, when, in which session, and their words.
 _Avoid_: origin, provenance
 
 **Failure**:
-A Bash command that failed, kept with its first error line (`F-0001`). It becomes a lesson only when Claude records one from it.
+A Bash command that failed, kept with its error line (`F-0001`), unless every part of it only looks at things (`ls`, `grep`, `cat`...). It becomes a lesson only when Claude records one from it.
 _Avoid_: error log
 
 **Evidence**:
-The failing command, its error line and the command that worked, kept inside a lesson learned from a failure.
+The failing command, its error line (the line that reads like an error, else its exit code) and the command that worked, kept inside a lesson learned from a failure.
 _Avoid_: proof, context
 
 ## Where and when

@@ -1,9 +1,10 @@
 """Failures: Bash commands that failed, kept so the next session doesn't fail the same way (ticket #13).
 
 `.claude/nsit/failures.json` holds the most recent failures, each with its command (the part of it that ran, see
-`_kept_command`) and first error line, redacted like everything else the plugin keeps. It is gitignored: raw
-observations of one person's sessions, not something a teammate should be told to follow. A failure becomes a lesson only when Claude records one
-with `nsit add` and `"from_failure": "F-0001"`; the lesson then keeps the command and error line as evidence.
+`_kept_command`) and error line (its first line that reads like an error, else its `Exit code N` line), redacted
+like everything else the plugin keeps. A command that only looks (`ls` of a missing path) is not kept. It is
+gitignored: raw observations of one person's sessions, not something a teammate should be told to follow. A failure
+becomes a lesson only when Claude records one with `nsit add` and `"from_failure": "F-0001"`; the lesson then keeps the command and error line as evidence.
 
 A failure is worth proposing as a lesson in three cases, and only these:
   - a similar command succeeded after it in the same session (the way that works was found);
@@ -40,25 +41,32 @@ def _text(error):
     return error if isinstance(error, str) else json.dumps(error) if error else ""
 
 
-def _lines(error):
+def _error_lines(error):
     return [l.strip() for l in _ANSI.sub("", _text(error)).splitlines() if l.strip()]
 
 
 def first_error_line(error):
     """The first line of an error that reads like an error; empty if none does (a line of normal output is no
     error line) or if there is no text. A bare `Exit code N` status line is never one."""
-    return next((l for l in _lines(error) if not _STATUS.match(l) and _ERRORISH.search(l)), "")
+    return next((l for l in _error_lines(error) if not _STATUS.match(l) and _ERRORISH.search(l)), "")
 
 
 def _error_text(error):
     """What a failure keeps as its error: its error line, else its status line, else a plain note."""
-    return first_error_line(error) or next((l for l in _lines(error) if _STATUS.match(l)), "Command failed")
+    return first_error_line(error) or next((l for l in _error_lines(error) if _STATUS.match(l)), "Command failed")
 
 
-def only_looks(command):
-    """True if the main part of `command` is a look-only program (`ls`, `grep`, `test`...)."""
-    program = scope.main_part(command).split()[:1]
+def _looks(part):
+    """True if the main part of `part` is a look-only program (`ls`, `grep`, `test`...)."""
+    program = scope.main_part(part).split()[:1]
     return not program or program[0] in _LOOKING
+
+
+def _only_looks_throughout(command):
+    """True if every part of `command` (not counting a `cd`) is look-only. `npm test | tail` and `npm test; echo`
+    end in a look-only program but are not a look: the failure is `npm test`'s."""
+    parts = [p for p in scope.command_parts(command) if not re.match(r"cd(\s|$)", p)]
+    return all(_looks(p) for p in parts)
 
 
 def _clip(text, n):
@@ -94,7 +102,7 @@ def similar(failed, worked):
     a word with it (`test` in `npm test` and `vitest` in `pnpm vitest run`)."""
     if _kept_command(failed) == _kept_command(worked):
         return False
-    if only_looks(worked):
+    if _looks(worked):
         return False
     return any(a == b or (min(len(a), len(b)) >= 4 and (a in b or b in a))
                for a in _words(failed) for b in _words(worked))
@@ -143,7 +151,7 @@ def record(store, session, command, error):
     """Keep a failed command. Returns (entry, came_before): `came_before` is True when an earlier session had
     the same failure. A repeat inside the session counts on the same entry. None if nothing safe can be kept,
     and none for a command that only looks (`ls` of a missing path): it says nothing a lesson could keep."""
-    if not session or not isinstance(command, str) or only_looks(command):
+    if not session or not isinstance(command, str) or _only_looks_throughout(command):
         return None, False  # without a session there is no telling a repeat from a return in a later one
     text = _text(error)
     try:  # redact before cutting: a secret cut in half by the limits below would no longer be recognised

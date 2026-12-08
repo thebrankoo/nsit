@@ -39,13 +39,19 @@ class ALookOnlyCommandThatFindsNothing(LookOnlyTest):
             self.assertEqual(r.out, "", command)
         self.assertEqual(self.kept(), [])
 
-    def test_the_last_part_decides(self):
-        self.s.bash_failed("which brew tmux; ls ~/missing 2>/dev/null", "Exit code 2\na-file")
+    def test_a_command_of_several_looks_is_not_kept(self):
+        self.s.bash_failed("which brew tmux pip3; ls ~/missing 2>/dev/null", "Exit code 2\na-file")
         self.assertEqual(self.kept(), [])
 
     def test_a_looking_command_before_the_failing_part_does_not_hide_it(self):
         self.s.bash_failed("ls; npm test", NPM_ERR)
         self.assertEqual([e["command"] for e in self.kept()], ["npm test"])
+
+    def test_a_looking_command_after_or_piped_from_the_failing_part_does_not_hide_it(self):
+        for command in ("npm test | tail -20", "npm test 2>&1 | grep FAIL", "npm test; echo done",
+                        "git push || echo failed"):
+            self.s.bash_failed(command, NPM_ERR)
+        self.assertEqual(len(self.kept()), 4)
 
 
 class OtherFailuresAreStillKept(LookOnlyTest):
