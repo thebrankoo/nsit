@@ -29,21 +29,36 @@ _STATUS = re.compile(r"^exit code:? \d+$", re.I)
 _ERRORISH = re.compile(r"error|err!|fail|fatal|not found|no such|cannot|can't|denied|missing|invalid|unknown|"
                        r"unable|refused|timed out|traceback|exception|panic", re.I)
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./:@-]*")
-# commands that only look at things: succeeding is no way of doing what a failed command tried
+# commands that only look at things: failing is no news (a path was missing) and succeeding is no way of doing
+# what a failed command tried, so neither side is kept or compared
 _LOOKING = {"cat", "ls", "head", "tail", "less", "more", "grep", "rg", "echo", "pwd", "which", "type", "find",
             "wc", "stat", "file", "diff", "tree", "printf", "test", "["}
 _FILLER = {"run", "exec", "x", "dlx", "the", "and"}  # words that say nothing about what a command does
 
 
+def _text(error):
+    return error if isinstance(error, str) else json.dumps(error) if error else ""
+
+
+def _lines(error):
+    return [l.strip() for l in _ANSI.sub("", _text(error)).splitlines() if l.strip()]
+
+
 def first_error_line(error):
-    """The line of an error that says what went wrong: the first one that reads like an error, else the first
-    one. A bare `Exit code N` status line is skipped. Empty if there is no text."""
-    text = error if isinstance(error, str) else json.dumps(error) if error else ""
-    lines = [l.strip() for l in _ANSI.sub("", text).splitlines() if l.strip()]
-    lines = [l for l in lines if not _STATUS.match(l)] or lines
-    if not lines:
-        return ""
-    return next((l for l in lines if _ERRORISH.search(l)), lines[0])
+    """The first line of an error that reads like an error; empty if none does (a line of normal output is no
+    error line) or if there is no text. A bare `Exit code N` status line is never one."""
+    return next((l for l in _lines(error) if not _STATUS.match(l) and _ERRORISH.search(l)), "")
+
+
+def _error_text(error):
+    """What a failure keeps as its error: its error line, else its status line, else a plain note."""
+    return first_error_line(error) or next((l for l in _lines(error) if _STATUS.match(l)), "Command failed")
+
+
+def only_looks(command):
+    """True if the main part of `command` is a look-only program (`ls`, `grep`, `test`...)."""
+    program = scope.main_part(command).split()[:1]
+    return not program or program[0] in _LOOKING
 
 
 def _clip(text, n):
@@ -79,8 +94,7 @@ def similar(failed, worked):
     a word with it (`test` in `npm test` and `vitest` in `pnpm vitest run`)."""
     if _kept_command(failed) == _kept_command(worked):
         return False
-    program = scope.main_part(worked).split()[:1]
-    if not program or program[0] in _LOOKING:
+    if only_looks(worked):
         return False
     return any(a == b or (min(len(a), len(b)) >= 4 and (a in b or b in a))
                for a in _words(failed) for b in _words(worked))
@@ -127,10 +141,11 @@ def _next_id(entries):
 
 def record(store, session, command, error):
     """Keep a failed command. Returns (entry, came_before): `came_before` is True when an earlier session had
-    the same failure. A repeat inside the session counts on the same entry. None if nothing safe can be kept."""
-    if not session:
+    the same failure. A repeat inside the session counts on the same entry. None if nothing safe can be kept,
+    and none for a command that only looks (`ls` of a missing path): it says nothing a lesson could keep."""
+    if not session or not isinstance(command, str) or only_looks(command):
         return None, False  # without a session there is no telling a repeat from a return in a later one
-    text = error if isinstance(error, str) else json.dumps(error) if error else ""
+    text = _text(error)
     try:  # redact before cutting: a secret cut in half by the limits below would no longer be recognised
         fresh = redact.clean({"command": _kept_command(command)[:RAW_MAX], "error": text[:RAW_MAX],
                               "whole": _squash(command)[:RAW_MAX]},  # looked at for secrets, never kept
@@ -138,7 +153,7 @@ def record(store, session, command, error):
     except redact.SecretRefused:
         return None, False
     fresh = {"command": _clip(fresh["command"], COMMAND_MAX),
-             "error": _clip(_squash(first_error_line(fresh["error"])), ERROR_MAX)}
+             "error": _clip(_squash(_error_text(fresh["error"])), ERROR_MAX)}
     sig = _fingerprint(fresh["command"], fresh["error"])
 
     def change(entries):
