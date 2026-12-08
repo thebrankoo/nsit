@@ -327,7 +327,8 @@ def pre_compact(payload, store):
 
 
 def post_tool_use(payload, store):
-    """After a file change or a Bash command, count the lessons it breaks (see _violations). After Claude reads
+    """After a file change or a Bash command, count the lessons it breaks (see _violations). After a Bash command,
+    bring up the lessons that cover it, once per session (see _command_lessons). After Claude reads
     or searches a path, bring up the lessons for that path. Context added here reaches
     Claude before its next tool call, so it can shape the edit that follows (the gate, #7, covers a first edit
     made without reading). After a Bash command that worked: end the lessons whose end condition a git merge,
@@ -335,9 +336,12 @@ def post_tool_use(payload, store):
     session failed at."""
     tool = payload.get("tool_name")
     if tool == "Bash":
-        return _joined("PostToolUse", _violations(payload, store), _bash_worked(payload, store))
+        counted = _violations(payload, store)
+        broken_ids = {fm.get("id") for fm, _ in counted}
+        return _joined("PostToolUse", _violation_note(counted), _command_lessons(payload, store, broken_ids),
+                       _bash_worked(payload, store))
     if tool in scope.EDIT_TOOLS:
-        return _violations(payload, store)
+        return _violation_note(_violations(payload, store))
     hit = scope.touched(payload.get("tool_name"), payload.get("tool_input"), payload.get("cwd"), store.root)
     if hit is None:
         return None
@@ -363,10 +367,15 @@ def _joined(event, *outs):
     return _context(event, "\n".join(texts)) if texts else None
 
 
+def _violation_note(counted):
+    """Tell Claude which lessons the action just broke (see _violations), or None if it broke none."""
+    return _context("PostToolUse", render.violations(counted)) if counted else None
+
+
 def _violations(payload, store):
     """A file change or a command went through. Count it against each lesson it breaks that is not in block mode
-    (a block-mode lesson refuses it before it runs), and tell Claude, naming the lesson. A lesson broken a second
-    time moves up to block (see Store.record_violation)."""
+    (a block-mode lesson refuses it before it runs). A lesson broken a second time moves up to block (see
+    Store.record_violation). Returns (lesson now, whether it moved up a mode) pairs, for _violation_note."""
     tool, tool_input = payload.get("tool_name"), payload.get("tool_input")
     live = _ranked(store, lambda fm: fm.get("mode") != "block")
     if tool == "Bash":
@@ -376,8 +385,7 @@ def _violations(payload, store):
     else:
         broken = enforce.violated_by_edit(store, live, tool, tool_input, payload.get("cwd"))
         how, what = "edit", f"{tool} {scope.edit_target(tool, tool_input, payload.get('cwd'), store.root)}"
-    counted = _count(store, broken, how, what)
-    return _context("PostToolUse", render.violations(counted)) if counted else None
+    return _count(store, broken, how, what)
 
 
 def _command_of(payload):
@@ -392,6 +400,23 @@ def _covering(store, command, lessons=None):
     """The active lessons whose command scope covers `command`, most enforced first."""
     return _ranked(store, lambda fm: scope.command_matches((fm.get("scope") or {}).get("commands") or [], command),
                    lessons)
+
+
+def _command_lessons(payload, store, broken_ids):
+    """Bring up the lessons that cover a command that ran, once per session per agent (#66). Text a hook adds
+    before a command reaches Claude only after it has run (ADR 0003), so after it is as early as a reminder gets,
+    and it must not wait for a failure: `npm test | tail` exits 0 whatever the tests did. A failure shows them
+    again next to the error (post_tool_use_failure). The lessons in `broken_ids` were just named as broken by
+    this command: they are recorded as shown without being named twice, and take none of the INJECT_MAX places."""
+    command = _command_of(payload)
+    if command is None:
+        return None
+    covering = _covering(store, command)
+    named = [(p, fm) for p, fm in covering if fm.get("id") in broken_ids]
+    store.show_once(_agent(payload), named, len(named))
+    shown = store.show_once(_agent(payload), [(p, fm) for p, fm in covering if fm.get("id") not in broken_ids],
+                            render.INJECT_MAX)
+    return _context("PostToolUse", render.injection("commands", shown)) if shown else None
 
 
 def _bash_worked(payload, store):
@@ -419,14 +444,19 @@ def _bash_worked(payload, store):
 
 
 def post_tool_use_failure(payload, store):
-    """A Bash command failed. Keep it, show the lessons that cover it next to the error, and, if it is the same
-    failure as in an earlier session and no lesson covers it, ask Claude to record one."""
+    """A Bash command failed. Keep it, show the lessons that cover it next to the error (every time), and, if it
+    is the same failure as in an earlier session and no lesson covers it, ask Claude to record one. The reminders
+    shown count as shown, so the next matching command that works does not repeat them (#66); gate and block
+    lessons are left to their refusals."""
     command = _command_of(payload)
     if command is None or payload.get("is_interrupt") is True:
         return None
     entry, came_before = failures.record(store, payload.get("session_id"), command, payload.get("error"))
+    covering = _covering(store, command)[:render.INJECT_MAX]
+    reminders = [(p, fm) for p, fm in covering if fm.get("mode") not in GATED_MODES]
+    store.show_once(_agent(payload), reminders, len(reminders))
     shown = []
-    for path, fm in _covering(store, command)[:render.INJECT_MAX]:
+    for path, fm in covering:
         try:
             shown.append(store.scrub(path, fm))
         except redact.SecretRefused:
@@ -484,7 +514,8 @@ def _scrubbed(store, lessons):
 
 def _gate_command(payload, store, lessons):
     """Refuse the first command that a gate-mode lesson covers, with the lessons as the reason; the retry is
-    allowed (same rule as the gate on edits). Reminders are not gated: they come up next to an error."""
+    allowed (same rule as the gate on edits). Reminders are not gated: they come up after the first matching
+    command of the session, and next to every error (#66)."""
     command = _command_of(payload)
     if command is None:
         return None

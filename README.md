@@ -50,7 +50,7 @@ A lesson is shown only where it applies:
 | --- | --- |
 | **Always on** | At session start, and to every subagent when it starts (within 8 lines). |
 | **Paths** | The first time Claude touches a matching file (a glob such as `src/billing/**`). |
-| **Commands** | The first time Claude runs a matching command (a regex). |
+| **Commands** | Right after the first matching command of the session (a regex), whether it failed or not, and again next to every error of a matching command. |
 | **Tasks** | When the task text matches a keyword. |
 
 ### 3. Enforce

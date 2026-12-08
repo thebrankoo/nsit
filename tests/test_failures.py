@@ -261,6 +261,69 @@ class ShownNextToTheError(FailureTest):
         self.assertEqual(decision(r)[0], "allow")
 
 
+NODE_ERR = "Exit code 1\nError: Cannot find module '/app/test'"
+NODE_TEST = failure_lesson(rule="Run tests with `node --test` (no directory argument).",
+                           why="`node --test test/` fails on this Node version.",
+                           scope={"commands": ["^node --test test/?"]})
+
+
+class ShownTheFirstTimeTheCommandRuns(FailureTest):
+    """Issue #66: a remind lesson for a command comes up the first time a matching command runs in a session,
+    also when the command exits 0 (`| tail` hides the failure), and again next to every error."""
+
+    def setUp(self):
+        super().setUp()
+        self.s.bash_failed("node --test test/", NODE_ERR)
+        self.s.bash_ok("node --test")
+        self.assertEqual(self.s.add(NODE_TEST).code, 0)
+        self.s = Session(self.project)
+        self.s.start()
+        self.s.say("run the tests")
+
+    def test_a_matching_command_that_exits_0_shows_the_lesson(self):
+        r = self.s.bash_ok("node --test test/ 2>&1 | tail -8")
+        ctx = r.context()
+        self.assertIsNotNone(ctx, r)
+        self.assertEqual(r.json()["hookSpecificOutput"]["hookEventName"], "PostToolUse")
+        self.assertIn("L-0001", ctx)
+        self.assertIn("no directory argument", ctx)
+
+    def test_a_second_matching_command_in_the_session_shows_nothing(self):
+        self.s.bash_ok("node --test test/ 2>&1 | tail -8")
+        self.assertEqual(self.s.bash_ok("node --test test/unit 2>&1 | tail -3").out, "")
+
+    def test_a_later_failure_still_shows_it_next_to_the_error(self):
+        self.s.bash_ok("node --test test/ 2>&1 | tail -8")
+        self.assertIn("no directory argument", self.s.bash_failed("node --test test/", NODE_ERR).context())
+
+    def test_shown_next_to_a_first_failure_it_is_not_shown_again_when_the_command_works(self):
+        self.assertIn("no directory argument", self.s.bash_failed("node --test test/", NODE_ERR).context())
+        self.assertEqual(self.s.bash_ok("node --test test/ 2>&1 | tail -8").out, "")
+
+    def test_a_new_session_shows_it_again(self):
+        self.s.bash_ok("node --test test/ 2>&1 | tail -8")
+        s = Session(self.project)
+        s.start()
+        s.say("run the tests")
+        self.assertIn("no directory argument", s.bash_ok("node --test test/ 2>&1 | tail -8").context())
+
+    def test_a_command_that_breaks_it_names_it_once(self):
+        ctx = self.s.bash_ok("node --test test/").context()
+        self.assertIn("breaks", ctx)
+        self.assertEqual(ctx.count("L-0001"), 1, ctx)
+
+    def test_another_command_shows_nothing(self):
+        self.assertEqual(self.s.bash_ok("npm run lint").out, "")
+
+    def test_a_gate_lesson_refused_before_the_command_is_not_shown_again_after_it(self):
+        self.project.set_mode("L-0001", "gate")
+        self.assertEqual(decision(self.s.pre_bash("node --test test/ | tail -8"))[0], "deny")
+        self.assertEqual(self.s.pre_bash("node --test test/ | tail -8").out, "")
+        ctx = self.s.bash_ok("node --test test/ | tail -8").context() or ""
+        self.assertNotIn("command you just ran", ctx)
+        self.assertLessEqual(ctx.count("L-0001"), 1, ctx)
+
+
 class NothingSecretIsKept(FailureTest):
     TOKEN = "ghp" + "_" + "Ab3dE5gH7jK9mN1pQ3sT5vW7yZ" + "x1y2z3"
 
