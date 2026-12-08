@@ -208,9 +208,29 @@ def without_prefix(part):
     return _PREFIX.sub("", part, count=1)
 
 
+# `<<WORD`, `<<-WORD`, `<<\WORD`, `<<'WORD'`, `<<"WORD"`. The word starts with a letter, so `1<<2` is a shift.
+_HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([A-Za-z_][^\s;&|<>()'\"\\]*))")
+
+
+def _skip_heredoc_bodies(command, i, heredocs):
+    """The index after the bodies of the heredocs opened on the line that just ended at `i`: each body runs to
+    its closing line (the word alone, with tabs in front for `<<-`), or to the end of the command if it has none."""
+    for word, dash in heredocs:
+        while i < len(command):
+            end = command.find("\n", i)
+            end = len(command) if end == -1 else end
+            line = command[i:end].rstrip("\r")
+            i = end + 1
+            if (line.lstrip("\t") if dash else line) == word:
+                break
+    return min(i, len(command))
+
+
 def command_parts(command):
-    """The parts of a Bash command, split at `&&`, `||`, `;`, `|` and new lines that are not inside quotes."""
-    parts, cur, quote, i = [], [], None, 0
+    """The parts of a Bash command, split at `&&`, `||`, `;`, `|` and new lines that are not inside quotes.
+    The lines of a heredoc (`<<EOF`, `<<'EOF'`, `<<"EOF"`, `<<-EOF`) and its closing line are not parts: the
+    command that opens it is."""
+    parts, cur, quote, i, heredocs = [], [], None, 0, []
     while i < len(command):
         c = command[i]
         if quote:
@@ -225,10 +245,34 @@ def command_parts(command):
             cur.append(command[i:i + 2])
             i += 2
             continue
+        elif c == "#" and (i == 0 or command[i - 1] in " \t\n;&|("):  # a comment runs to the end of the line
+            end = command.find("\n", i)
+            end = len(command) if end == -1 else end
+            cur.append(command[i:end])
+            i = end
+            continue
+        elif command.startswith("$((", i):  # arithmetic: its `<<` is a shift
+            end = command.find("))", i)
+            end = len(command) if end == -1 else end + 2
+            cur.append(command[i:end])
+            i = end
+            continue
+        elif command.startswith("<<<", i):  # a here-string, not a heredoc: don't read its `<<` as one
+            cur.append("<<<")
+            i += 3
+            continue
+        elif m := _HEREDOC.match(command, i):
+            heredocs.append((m.group(2) or m.group(3) or m.group(4), bool(m.group(1))))
+            cur.append(m.group(0))
+            i = m.end()
+            continue
         elif command.startswith(("&&", "||"), i) or c in ";|\n":
             parts.append("".join(cur))
             cur = []
             i += 2 if command.startswith(("&&", "||"), i) else 1
+            if c == "\n" and heredocs:
+                i = _skip_heredoc_bodies(command, i, heredocs)
+                heredocs = []
             continue
         cur.append(c)
         i += 1

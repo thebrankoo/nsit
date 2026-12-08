@@ -1,8 +1,8 @@
 """Failures: Bash commands that failed, kept so the next session doesn't fail the same way (ticket #13).
 
-`.claude/nsit/failures.json` holds the most recent failures, each with its command and first error line,
-redacted like everything else the plugin keeps. It is gitignored: raw observations of one person's sessions,
-not something a teammate should be told to follow. A failure becomes a lesson only when Claude records one
+`.claude/nsit/failures.json` holds the most recent failures, each with its command (the part of it that ran, see
+`_kept_command`) and first error line, redacted like everything else the plugin keeps. It is gitignored: raw
+observations of one person's sessions, not something a teammate should be told to follow. A failure becomes a lesson only when Claude records one
 with `nsit add` and `"from_failure": "F-0001"`; the lesson then keeps the command and error line as evidence.
 
 A failure is worth proposing as a lesson in three cases, and only these:
@@ -54,6 +54,13 @@ def _squash(text):
     return " ".join(text.split())
 
 
+def _kept_command(command):
+    """The part of a command that ran, worked out before any whitespace is collapsed (a heredoc and the command
+    after it are only told apart by their new lines), then squashed. A compound or heredoc command would
+    otherwise hide the part that failed behind the files it wrote or a cut at the limit."""
+    return _squash(scope.main_part(command) or command)
+
+
 def _fingerprint(command, error):
     """The same failure comes back with the same command and error line, whatever numbers moved in between.
     (Not called a signature: the redactor takes a field of that name for a secret.)"""
@@ -70,7 +77,7 @@ def _words(command):
 def similar(failed, worked):
     """True if `worked` reads like another way of doing what `failed` tried: a different command that shares
     a word with it (`test` in `npm test` and `vitest` in `pnpm vitest run`)."""
-    if _squash(failed) == _squash(worked):
+    if _kept_command(failed) == _kept_command(worked):
         return False
     program = scope.main_part(worked).split()[:1]
     if not program or program[0] in _LOOKING:
@@ -124,9 +131,10 @@ def record(store, session, command, error):
     if not session:
         return None, False  # without a session there is no telling a repeat from a return in a later one
     text = error if isinstance(error, str) else json.dumps(error) if error else ""
-    try:  # redact the whole text first: a secret cut in half by the limits below would no longer be recognised
-        fresh = redact.clean({"command": _squash(command)[:RAW_MAX], "error": text[:RAW_MAX]},
-                             free={"command", "error"})
+    try:  # redact before cutting: a secret cut in half by the limits below would no longer be recognised
+        fresh = redact.clean({"command": _kept_command(command)[:RAW_MAX], "error": text[:RAW_MAX],
+                              "whole": _squash(command)[:RAW_MAX]},  # looked at for secrets, never kept
+                             free={"command", "error", "whole"})
     except redact.SecretRefused:
         return None, False
     fresh = {"command": _clip(fresh["command"], COMMAND_MAX),
@@ -171,7 +179,7 @@ def fixed_by(store, session, command):
 
     if fixed_failure(_load(store)) is None:
         return None
-    safe = redact.redact(_squash(command))[:COMMAND_MAX]
+    safe = _clip(redact.redact(_kept_command(command)[:RAW_MAX]), COMMAND_MAX)
 
     def change(entries):
         hit = fixed_failure(entries)  # again under the lock: another hook may have marked it in between
