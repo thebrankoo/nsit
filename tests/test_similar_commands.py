@@ -57,6 +57,14 @@ class SimilarCommands(unittest.TestCase):
                  ["cd app && FOO=1 pip install x", "pip install -r requirements.txt"]]
         self.assertEqual(similar(pairs), [True] * len(pairs))
 
+    def test_the_value_of_a_flag_is_not_a_subcommand(self):
+        self.assertEqual(similar([["git push", "git -C app push"], ["git -C app push", "git status"],
+                                  ["npm --prefix app test", "pnpm test"]]), [True, False, True])
+        self.assertEqual(hints(["git -C app push", "npm --prefix app run build"]), ["^git push( |$)", "^npm run build( |$)"])
+
+    def test_npx_and_dlx_are_package_managers(self):
+        self.assertEqual(similar([["npx jest", "pnpm dlx jest"], ["npx jest", "pnpm install"]]), [True, False])
+
     def test_other_programs_are_not_a_fix(self):
         pairs = [["pip install x", "pip3 install x"], ["npm test", "make test"], ["curl x", "wget x"]]
         self.assertEqual(similar(pairs), [False] * len(pairs))
