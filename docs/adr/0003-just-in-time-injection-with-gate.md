@@ -9,3 +9,5 @@ Lessons are shown as one-line reminders at the moment their scope matches: in th
 - **Generated path-scoped `.claude/rules/` files**: rejected because they make a second copy of each lesson and can't scope by task or command.
 
 _Update (ADR 0007, #8): a block-mode lesson refuses an action that breaks it every time, not once. A block lesson an action does not break is still shown once, like a gate lesson._
+
+_Update (ADR 0006, #66): a command lesson in remind mode comes up right after the first command of the session it covers, not before it: text added before a command reaches Claude only after it has run anyway. Only gate and block lessons come up before a command, as a refusal._

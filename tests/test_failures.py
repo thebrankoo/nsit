@@ -296,6 +296,10 @@ class ShownTheFirstTimeTheCommandRuns(FailureTest):
         self.s.bash_ok("node --test test/ 2>&1 | tail -8")
         self.assertIn("no directory argument", self.s.bash_failed("node --test test/", NODE_ERR).context())
 
+    def test_shown_next_to_a_first_failure_it_is_not_shown_again_when_the_command_works(self):
+        self.assertIn("no directory argument", self.s.bash_failed("node --test test/", NODE_ERR).context())
+        self.assertEqual(self.s.bash_ok("node --test test/ 2>&1 | tail -8").out, "")
+
     def test_a_new_session_shows_it_again(self):
         self.s.bash_ok("node --test test/ 2>&1 | tail -8")
         s = Session(self.project)
