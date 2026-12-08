@@ -207,6 +207,16 @@ def latest(store, session):
     return next((e for e in reversed(_load(store)) if e.get("session") == session), None)
 
 
+def pending(store, commands):
+    """This session's failures that have no lesson yet and whose command one of the `commands` regexes matches
+    (#67). The session is the store's own: compared by its folder name, as the CLI only knows that."""
+    from .store import session_folder
+    mine = store.session_dir.name
+    return [e for e in _load(store)
+            if session_folder(e.get("session")) == mine and not e.get("lesson")
+            and scope.command_matches(commands, e.get("command") or "")]
+
+
 def fixed_by(store, session, command):
     """If `command` worked where a failure of this session had not, mark that failure as fixed and return it.
     Looks at the session's latest few unresolved failures only; None if no failure is similar.

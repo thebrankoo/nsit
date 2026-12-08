@@ -158,15 +158,49 @@ class RecordingIt(FailureTest):
         self.assertIn("^npm test", r.err)
         self.assertEqual(self.project.lesson_files(), [])
 
-    def test_a_failure_lesson_must_name_its_failure(self):
+    def test_an_unknown_failure_id_is_refused(self):
         self.fail_then_fix()
-        r = self.s.add(failure_lesson(from_failure=None))
-        self.assertNotEqual(r.code, 0)
-        self.assertIn("from_failure", r.err)
         r = self.s.add(failure_lesson(from_failure="F-0099"))
         self.assertNotEqual(r.code, 0)
         self.assertIn("F-0099", r.err)
         self.assertEqual(self.project.lesson_files(), [])
+
+    def test_the_one_pending_failure_is_taken_when_no_id_is_given(self):  # #67
+        self.s.bash_failed("npm test", NPM_ERR)
+        self.s.bash_ok("node --test")  # no offer: not a similar command
+        r = self.s.add(failure_lesson(from_failure=None))
+        self.assertEqual(r.code, 0, r)
+        text = self.project.lesson_files()[0].read_text()
+        self.assertIn("F-0001", text)
+        self.assertNotIn('"lesson": null', (self.project.store / "failures.json").read_text())
+
+    def test_two_pending_failures_are_listed_not_guessed(self):  # #67
+        self.s.bash_failed("npm test", NPM_ERR)
+        self.s.bash_failed("npm test --silent", "Exit code 1\nnpm error Missing script: \"test\"\nother")
+        r = self.s.add(failure_lesson(from_failure=None))
+        self.assertNotEqual(r.code, 0)
+        self.assertIn("F-0001", r.err)
+        self.assertIn("F-0002", r.err)
+        self.assertEqual(self.project.lesson_files(), [])
+
+    def test_a_scope_that_matches_no_pending_failure_is_refused_plainly(self):  # #67
+        self.s.bash_failed("npm test", NPM_ERR)
+        r = self.s.add(failure_lesson(from_failure=None, scope={"commands": ["^yarn "]}))
+        self.assertNotEqual(r.code, 0)
+        self.assertIn("No failed command of this session", r.err)
+        self.assertNotIn("from_failure\": \"F-", r.err)
+        self.assertEqual(self.project.lesson_files(), [])
+
+    def test_a_failure_with_a_lesson_or_from_another_session_is_not_taken(self):  # #67
+        self.s.bash_failed("npm test", NPM_ERR)
+        self.assertEqual(self.s.add(failure_lesson()).code, 0)  # F-0001 now has a lesson
+        r = self.s.add(failure_lesson(from_failure=None, rule="Another rule about npm test."))
+        self.assertNotEqual(r.code, 0)
+        s2 = Session(self.project)
+        s2.start()
+        s2.say("go")
+        r = s2.add(failure_lesson(from_failure=None, rule="Third rule about npm test."))
+        self.assertNotEqual(r.code, 0)
 
     def test_a_covered_failure_is_not_proposed_again(self):
         self.fail_then_fix()

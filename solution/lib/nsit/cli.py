@@ -31,7 +31,7 @@ USAGE = """usage: nsit <command>
   nsit help             show this help
 
 scope is {"paths": [globs]}, {"commands": [regexes]}, {"tasks": [keywords]} (any mix),
-or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition: {"kind": "branch_merged", "branch": "..."}, {"kind": "date", "date": "YYYY-MM-DD"}, {"kind": "path_exists", "path": "..."}, {"kind": "path_missing", "path": "..."} or plain text for one only you can judge, which you end with nsit end), "from_draft" (the id of the draft this lesson completes), "from_failure" (the id of the failed command it was learned from: source {"by": "failure"} needs it, and scope.commands).
+or {"always": true} for a rule that applies everywhere. Optional: "until" (an end condition: {"kind": "branch_merged", "branch": "..."}, {"kind": "date", "date": "YYYY-MM-DD"}, {"kind": "path_exists", "path": "..."}, {"kind": "path_missing", "path": "..."} or plain text for one only you can judge, which you end with nsit end), "from_draft" (the id of the draft this lesson completes), "from_failure" (the id of the failed command it was learned from: source {"by": "failure"} needs it, and scope.commands; you may leave it out when exactly one failed command of this session matches scope.commands).
 "target" (the one thing the rule is about: a literal text such as "--no-verify" lets the plugin check actions against it) and "polarity" ("forbid" or "require") go together.
 Limits (a longer one is refused, nothing is written): rule 300 characters, why 600, until 200, target 80, source.by 40; at most 20 paths, 10 commands and 20 anchors, each entry 200 characters. The person's words are kept to 600.
 A rule the person states with "never" or "must not" starts in block mode if the plugin can check it (a command scope, a target and polarity, or paths and a rule to leave them alone), else in gate. A rule to leave the files in its paths alone ("do not change files in ...") starts in block even without "never".
@@ -67,6 +67,31 @@ def main(argv, stdin, stdout, stderr):
     return 2
 
 
+def _by_failure(data):
+    source = data.get("source") if isinstance(data, dict) else None
+    return isinstance(source, dict) and source.get("by") == "failure"
+
+
+def _pending_failure(store, data, stderr):
+    """A failure lesson sent without `from_failure` (#67): take the session's one failure that has no lesson and
+    matches scope.commands. None, with the reason written, if there is not exactly one."""
+    sc = data.get("scope")
+    commands = [c for c in (sc.get("commands") if isinstance(sc, dict) else None) or [] if isinstance(c, str)]
+    found = failures.pending(store, commands)
+    if len(found) == 1:
+        return found[0]
+    if found:
+        listing = "".join(f"  {e['id']}  {e['command']}\n" for e in found)
+        stderr.write("nsit add: nothing was recorded. Several failed commands of this session match that scope. "
+                     f"Name the one this lesson is about with \"from_failure\":\n{listing}")
+    else:
+        stderr.write("nsit add: nothing was recorded. No failed command of this session is kept for that scope "
+                     "(scope.commands must match the command that failed). \"source\": {\"by\": \"user\"} is only "
+                     "for words the person actually said, never for the task they gave: if they said nothing "
+                     "to keep, don't record a lesson.\n")
+    return None
+
+
 def add(store, args, stdin, stdout, stderr):
     choice = _choice(args, stderr)
     if choice is None:
@@ -91,6 +116,10 @@ def add(store, args, stdin, stdout, stderr):
             from_draft = data.pop("from_draft", None) if isinstance(data, dict) else None
             from_failure = data.pop("from_failure", None) if isinstance(data, dict) else None
             failure = None
+            if from_failure is None and _by_failure(data):
+                failure = _pending_failure(store, data, stderr)
+                if failure is None:
+                    return 2
             if from_failure is not None:
                 failure = failures.get(store, from_failure) if isinstance(from_failure, str) else None
                 if failure is None:
