@@ -221,6 +221,12 @@ class Conflicts(PluginTest):
                             scope={"paths": ["src/api/**"]}))
         self.assert_refused(r, "L-0001", "--supersedes L-0001")
 
+    def test_a_word_and_its_ing_form_are_shared_words(self):
+        self.record(rule="Lint code before commit.", why="the CI gate fails otherwise.", scope={"paths": ["src/**"]})
+        r = self.add(lesson(rule="Linting code runs in CI.", why="the pipeline lints.",
+                            scope={"paths": ["src/api/**"]}))
+        self.assert_refused(r, "L-0001", "lint")
+
     def test_a_lesson_with_no_shared_words_in_a_different_but_overlapping_scope_is_not_flagged(self):
         self.record(rule="Run tests with make test.", why="database", scope={"paths": ["src/**"]})
         r = self.add(lesson(rule="Keep money as integer cents.", why="floats", scope={"paths": ["src/api/**"]}))

@@ -94,7 +94,11 @@ def words(fm):
     for w in re.findall(r"[a-z0-9]+", text):
         if w in _STOPWORDS or len(w) < 2:
             continue
-        words.add(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
+        if w.endswith("ing") and len(w) - 3 >= 4:
+            # installing -> install, linting -> lint; short words (thing, string, bring) keep their ending
+            words.add(w[:-3])
+        else:
+            words.add(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
     return words
 
 
