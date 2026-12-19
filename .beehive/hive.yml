@@ -1,0 +1,57 @@
+# Beehive hive config. Committed with the repo.
+# Every key is optional. A missing key falls back to the bee's own default.
+# Models: haiku, sonnet, opus, fable. Effort: low, medium, high, xhigh, max.
+
+# Used only where Beehive launches Claude itself. An interactive flight warns if
+# the session model differs.
+queen:
+#  model: opus
+#  effort: high
+
+# Per bee overrides, passed by the Queen on every call.
+# Bee names: scout, worker, guard, inspector, grader.
+bees:
+#  worker:
+#    model: sonnet
+#    effort: medium
+
+# Attempts per cell before it is dead. Default 3.
+# max_attempts: 3
+
+# Escalation for a worker that keeps getting stung. From on_attempt on, the worker
+# runs on this model and effort. Never downgrades a worker already on a higher model.
+# Use `royal_jelly: off` to keep every attempt on the worker's own model.
+# on_attempt must not be greater than max_attempts. Defaults shown.
+# royal_jelly:
+#   model: opus
+#   effort: medium
+#   on_attempt: 3
+
+# Guards: mechanical checks. The verdict comes from the exit code (0 passes).
+# None until you add them; with none, flights run but nothing is built or tested
+# mechanically, and the harvest report says so.
+#   name:    required, unique
+#   run:     required, a shell command run from the repo root
+#   when:    cell, harvest or both (default both)
+#   timeout: seconds, 1 to 600 (default 300)
+# Workers run the cell guards themselves before reporting done.
+guards:
+  - name: check
+    run: ./check
+    when: harvest
+  - name: unit tests
+    run: cd tests && python3 -m unittest discover -s . -p 'test_*.py'
+    when: both
+    timeout: 600
+# guards:
+#   - name: build
+#     run: npm run build
+#     when: both
+#   - name: unit tests
+#     run: npm test
+#     when: cell
+#     timeout: 120
+#   - name: full tests
+#     run: npm run test:all
+#     when: harvest
+#     timeout: 600

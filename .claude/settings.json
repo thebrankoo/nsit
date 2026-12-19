@@ -3,7 +3,17 @@
     "allow": [
       "Write(/.worklog/**)",
       "Edit(/.worklog/**)",
-      "Bash(date -u:*)"
+      "Bash(date -u:*)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(git add*)",
+      "Bash(git commit*)",
+      "Bash(git checkout -b*)",
+      "Bash(git stash*)",
+      "Bash(./check*)",
+      "Bash(cd tests && python3 -m unittest discover*)"
     ]
   }
 }
