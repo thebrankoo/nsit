@@ -473,6 +473,11 @@ class Plumbing(Scenario):
         s.add(lesson(rule="Use pnpm.", why="npm rewrites the lockfile.", scope={"always": True}))
         s.add(lesson(rule="Old rule to end.", why="w", scope={"paths": ["src/x/**"]}), "--distinct")
         self.project.nsit("end", "L-0002", "--because", "done")
+        block = lesson(rule="Never commit with --no-verify.", why="The hooks run the tests.",
+                       source={"by": "user", "words": "never use --no-verify"},
+                       scope={"commands": ["^git commit"]}, target="--no-verify", polarity="forbid")
+        lid = self.project.nsit("add", "--distinct", stdin=json.dumps(block)).out.split()[1].rstrip(":")
+        self.project.nsit("end", lid, "--because", "x", env={"CLAUDECODE": "1"})  # refused: a pending lift (ADR 0012)
         s.say("until the redesign ships, leave the header alone")
         s.stop()
         s.stop(active=True)  # a draft
@@ -504,7 +509,8 @@ class Plumbing(Scenario):
                      ".claude/nsit/lessons/archive/" + self.archived()[0].name,
                      ".claude/nsit/log.jsonl", ".claude/nsit/.gitignore", ".claude/nsit/.gitattributes"]
         scratch = [".claude/nsit/drafts/" + self.project.draft_files()[0].name, ".claude/nsit/failures.json",
-                   ".claude/nsit/remarks.json", self.project.turn_file().relative_to(self.project.root).as_posix()]
+                   ".claude/nsit/remarks.json", ".claude/nsit/lifts.json",
+                   self.project.turn_file().relative_to(self.project.root).as_posix()]
         for rel in committed:
             with self.subTest(rel=rel):
                 self.assertTrue((self.project.root / rel).exists(), rel)
