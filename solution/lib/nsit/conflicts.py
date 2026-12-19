@@ -1,8 +1,10 @@
 """Conflict finder: before `nsit add` keeps a lesson, which active lessons might contradict or repeat it?
 
-Three signals, strongest first:
+Four signals, strongest first:
   - the same `target` in an overlapping scope with opposite polarity (forbid / require) is a certain conflict; with
     the same polarity it is a likely duplicate;
+  - rival tools in an overlapping scope: one lesson names a tool of a group (npm / pnpm / yarn / bun) and the other
+    names a different one of the same group ("use npm" against "yarn is our package manager") is a possible conflict;
   - words in common (rule and target) in an overlapping scope is a possible conflict;
   - every lesson with the very same scope is a possible conflict, whatever its words ("use pnpm" and "use
     npm" share none): Claude decides, with the candidates in front of it.
@@ -155,13 +157,20 @@ def candidates(active, new):
             found.append({"path": path, "lesson": fm, "certain": bool(opposite), "why": how,
                           "rank": (0 if opposite else 1, 0)})
             continue
+        rivals = _rivals(f"{new.get('rule') or ''} {new.get('target') or ''}",
+                         f"{fm.get('rule') or ''} {fm.get('target') or ''}") if overlap else None
         common = shared_words(fm, new) if overlap else []
-        if common:
-            found.append({"path": path, "lesson": fm, "certain": False, "rank": (2, -len(common)),
+        if rivals:
+            new_tools, old_tools = rivals
+            why = f"possible conflict: names {', '.join(new_tools)} where it names {', '.join(old_tools)}"
+            found.append({"path": path, "lesson": fm, "certain": False, "rank": (2, 0),
+                          "why": why + ("; same scope" if same else "")})
+        elif common:
+            found.append({"path": path, "lesson": fm, "certain": False, "rank": (3, -len(common)),
                           "why": "possible conflict: shares " + ", ".join(common)
                                  + ("; same scope" if same else "")})
         elif same:
-            found.append({"path": path, "lesson": fm, "certain": False, "rank": (3, 0),
+            found.append({"path": path, "lesson": fm, "certain": False, "rank": (4, 0),
                           "why": "possible conflict: same scope"})
     found.sort(key=lambda c: (c["rank"], c["lesson"].get("id") or ""))
     return found[:MAX_CANDIDATES]

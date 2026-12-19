@@ -4,8 +4,8 @@ The plugin never appends a lesson to an instruction file and never writes to one
 fix, and Claude fixes it in place with its Edit tool, so the person approves each edit. Three kinds of line:
 
   - contradicted: an active lesson may say the opposite ("Use npm" against a lesson "Use pnpm"). The same
-    signals as between two lessons (conflicts.py), plus rival tools (npm / pnpm / yarn) and the lesson's
-    target named in the line. Over-reporting is the safe side: Claude reads both and decides;
+    signals as between two lessons (conflicts.py), with the line's own words standing in for a lesson's rule,
+    and the lesson's target named in the line. Over-reporting is the safe side: Claude reads both and decides;
   - moved: the line names a path that no longer exists, with where git or the file name says it went;
   - duplicate: two lines say the same thing, in one file or two.
 """
