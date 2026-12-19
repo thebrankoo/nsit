@@ -90,3 +90,32 @@ def drop(store, ids):
         return gone
     except (OSError, ValueError, TypeError, redact.SecretRefused):
         return []
+
+
+GATED = ("gate", "block")  # the modes only the person lifts or changes (ADR 0012)
+
+
+def pending(store):
+    """The pending lifts still in force, newest first, as [(entry, fm)]. A lift stays only while its lesson is
+    still there (active or stale), still a gate or block lesson, and still has the rule it had when the lift was
+    kept. Any other lift (its lesson ended, superseded, deleted, lowered to remind, or re-ruled) is pruned from the
+    file and not returned. Never raises: [] on error."""
+    try:
+        if not _file(store).exists():
+            return []
+        with _locked(store.dir / LOCK):
+            entries = _read(store)
+            if not entries:
+                return []
+            lessons = {fm.get("id"): fm for _, fm in store.lessons()
+                       if fm.get("status") in ("active", "stale") and fm.get("mode") in GATED}
+            found = []
+            for entry in entries:
+                fm = lessons.get(entry["id"])
+                if fm is not None and fm.get("rule") == entry.get("rule"):
+                    found.append((entry, fm))
+            if len(found) != len(entries):
+                _write(store, [entry for entry, _ in found])
+        return found
+    except (OSError, ValueError, TypeError, KeyError, redact.SecretRefused):
+        return []

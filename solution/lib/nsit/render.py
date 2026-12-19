@@ -388,6 +388,32 @@ def drafts_digest(drafts):
     return "\n".join([head, *lines])
 
 
+LIFTS_SHOWN = 5  # pending lifts named at session start; the rest become a count
+
+
+def pending_lifts(items):
+    """For Claude at session start: the gate or block lessons the person asked to lift (ADR 0012), each with the
+    command the person runs. `items` is [(entry, fm)] from lifts.pending."""
+    head = ("[nsit] The person asked to lift these gate or block lessons, and only they can. Tell them in your first "
+            "reply, with the command to run in their own terminal (or they edit or delete the lesson file):")
+    lines = []
+    for entry, fm in items[:LIFTS_SHOWN]:
+        lid = entry.get("id")
+        said = f': "{_clip(entry["words"], 80)}"' if entry.get("words") else ""
+        lines.append(f"- [{lid}] {_clip(fm.get('rule') or '', 80)} ({fm.get('mode')}; asked "
+                     f"{(entry.get('time') or '')[:10]} to {entry.get('asked')} it{said}) "
+                     f'Run: nsit end {lid} --because "…"')
+    if len(items) > LIFTS_SHOWN:
+        lines.append(f"- …and {len(items) - LIFTS_SHOWN} more: run `nsit list`.")
+    return "\n".join([head, *lines])
+
+
+def lifts_warning(items):
+    """For the person (the systemMessage at session start): one line per pending lift (ADR 0012)."""
+    return "\n".join(f"[nsit] {entry.get('id')} ({fm.get('mode')}) is still in force: you asked to lift it, and only "
+                     f'you can. Run: nsit end {entry.get("id")} --because "…"' for entry, fm in items)
+
+
 def compact_instructions(draft):
     """For the summary Claude Code writes when it compacts the context: keep the unrecorded remark."""
     return (

@@ -9,7 +9,7 @@ import json
 import os
 import shlex
 
-from . import drafts, ending, enforce, failures, ids, judge, origin, patterns, stale
+from . import drafts, ending, enforce, failures, ids, judge, lifts, origin, patterns, stale
 from . import lesson as lessonfmt
 from . import redact, remarks, render, scope
 from .approve import is_exact_nsit
@@ -134,6 +134,12 @@ def session_start(payload, store):
     found = _stale_report(store)
     if found:
         text += "\n" + found
+    try:  # a gate or block lesson the person was asked to lift (ADR 0012); no lifts if this fails
+        lifted = lifts.pending(store)
+    except Exception:
+        lifted = []
+    if lifted:
+        text += "\n" + render.pending_lifts(lifted)
     pending = [fm for _, fm in drafts.all_drafts(store)]
     if pending:
         text += "\n" + render.drafts_digest(pending)
@@ -145,6 +151,8 @@ def session_start(payload, store):
         warnings.append(render.unreadable_warning(held_back))
     if len(always_on) > ALWAYS_ON_WARN:
         warnings.append(render.always_on_warning(len(always_on)))
+    if lifted:  # the person lifts these: say so to them too
+        warnings.append(render.lifts_warning(lifted))
     if warnings:
         out["systemMessage"] = "\n".join(warnings)
     return out

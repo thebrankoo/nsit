@@ -4,6 +4,7 @@ Claude runs `nsit` through its Bash tool, where Claude Code sets CLAUDECODE=1. T
 --update` and `nsit add --supersedes` refuse a gate or block lesson and change nothing. The person runs the same
 commands in their own terminal, and a remind lesson stays free for both (ADR 0012)."""
 import json
+import re
 
 from harness import PluginTest, Session, lesson
 
@@ -349,3 +350,87 @@ class Texts(Base):
             with self.subTest(cmd=cmd):
                 out = self.s.pre_bash(cmd).json()["hookSpecificOutput"]
                 self.assertEqual(out["permissionDecision"], "allow")
+
+
+class PendingLiftsAtSessionStart(Base):
+    """ADR 0012: every session start names each pending lift to Claude (context) and to the person (systemMessage),
+    with the lesson's rule and the command the person runs. A lift whose lesson was since ended, superseded,
+    deleted, lowered to remind, or re-ruled is dropped and not shown."""
+    HEAD = ("[nsit] The person asked to lift these gate or block lessons, and only they can. Tell them in your first "
+            "reply, with the command to run in their own terminal (or they edit or delete the lesson file):")
+
+    def lifts(self):
+        f = self.project.store / "lifts.json"
+        return json.loads(f.read_text()) if f.exists() else []
+
+    def refuse_block(self):
+        lid = self.record(NO_VERIFY)
+        self.assertEqual(self.nsit("end", lid, "--because", "not needed").code, 2)
+        return lid
+
+    def line(self, lid, mode="block", asked="end", words="work on the project"):
+        return (f'- [{lid}] {NO_VERIFY["rule"]} ({mode}; asked 2026-12-05 to {asked} it: "{words}") '
+                f'Run: nsit end {lid} --because "…"')
+
+    def test_a_refused_end_is_named_to_claude_and_to_the_person(self):
+        lid = self.refuse_block()
+        r = Session(self.project).start()
+        ctx = r.context()
+        self.assertIn(f"{self.HEAD}\n{self.line(lid)}", ctx)
+        self.assertIn(f'nsit end {lid} --because "…"', ctx)
+        msg = r.json().get("systemMessage")
+        self.assertEqual(msg, f'[nsit] {lid} (block) is still in force: you asked to lift it, and only you can. '
+                              f'Run: nsit end {lid} --because "…"')
+
+    def test_it_is_shown_again_at_the_next_session_start(self):
+        lid = self.refuse_block()
+        Session(self.project).start()
+        r = Session(self.project).start()
+        self.assertIn(f"{self.HEAD}\n{self.line(lid)}", r.context())
+        self.assertIn(f"{lid} (block) is still in force", r.json().get("systemMessage"))
+
+    def test_the_persons_own_end_removes_it_from_the_next_start(self):
+        lid = self.refuse_block()
+        self.assertEqual(self.nsit("end", lid, "--because", "CI migrated", claude=False).code, 0)
+        r = Session(self.project).start()
+        self.assertNotIn("The person asked to lift", r.context())
+        self.assertNotIn("is still in force", r.out)
+        self.assertEqual(self.lifts(), [])
+
+    def test_an_edited_rule_drops_it(self):
+        lid = self.refuse_block()
+        [f] = self.project.lesson_files()
+        f.write_text(re.sub(r"^rule: .*$", 'rule: "Never commit with --no-verify, ever."', f.read_text(),
+                            count=1, flags=re.M))
+        r = Session(self.project).start()
+        self.assertNotIn("The person asked to lift", r.context())
+        self.assertNotIn("is still in force", r.out)
+        self.assertEqual(self.lifts(), [])
+
+    def test_a_lesson_lowered_to_remind_drops_it(self):
+        lid = self.refuse_block()
+        self.project.set_mode(lid, "remind")
+        r = Session(self.project).start()
+        self.assertNotIn("The person asked to lift", r.context())
+        self.assertNotIn("is still in force", r.out)
+        self.assertEqual(self.lifts(), [])
+
+    def test_a_deleted_lesson_drops_it(self):
+        lid = self.refuse_block()
+        [f] = self.project.lesson_files()
+        f.unlink()
+        r = Session(self.project).start()
+        self.assertNotIn("The person asked to lift", r.context())
+        self.assertNotIn("is still in force", r.out)
+        self.assertEqual(self.lifts(), [])
+
+    def test_more_than_the_cap_gives_the_and_n_more_line(self):
+        LIFTS_SHOWN = 5  # render.LIFTS_SHOWN
+        for i in range(LIFTS_SHOWN + 1):
+            lid = self.record(lesson(rule=f"Keep rule {i} in force.", why="Testing the cap.",
+                                     source={"by": "user", "words": f"keep rule {i}"},
+                                     scope={"tasks": [f"captask{i}", f"capcart{i}"]}), mode="block")
+            self.assertEqual(self.nsit("end", lid, "--because", "x").code, 2)
+        ctx = Session(self.project).start().context()
+        self.assertEqual(ctx.count("Run: nsit end L-"), LIFTS_SHOWN)
+        self.assertIn(f"- …and 1 more: run `nsit list`.", ctx)
