@@ -109,7 +109,7 @@ _Avoid_: re-id, reassign
 Said of a lesson replaced by a newer lesson that contradicts it. The old lesson moves to the archive and the new one names it.
 
 **Possible conflict**:
-An active lesson that a new lesson may contradict or repeat: it has the same target in an overlapping scope, words in common, or the very same scope. `nsit add` refuses until Claude chooses to supersede it, update it or keep both as distinct. Opposite polarity on the same target is a certain conflict, which cannot be kept as distinct.
+An active lesson that a new lesson may contradict or repeat: it has the same target in an overlapping scope, rival tools in an overlapping scope (one names npm, the other yarn: another tool of the same group), words in common, or the very same scope. `nsit add` refuses until Claude chooses to supersede it, update it or keep both as distinct. Opposite polarity on the same target is a certain conflict, which cannot be kept as distinct.
 _Avoid_: clash, collision
 
 **Ended**:

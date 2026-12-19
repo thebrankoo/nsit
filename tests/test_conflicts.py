@@ -221,6 +221,12 @@ class Conflicts(PluginTest):
                             scope={"paths": ["src/api/**"]}))
         self.assert_refused(r, "L-0001", "--supersedes L-0001")
 
+    def test_a_word_and_its_ing_form_are_shared_words(self):
+        self.record(rule="Lint code before commit.", why="the CI gate fails otherwise.", scope={"paths": ["src/**"]})
+        r = self.add(lesson(rule="Linting code runs in CI.", why="the pipeline lints.",
+                            scope={"paths": ["src/api/**"]}))
+        self.assert_refused(r, "L-0001", "lint")
+
     def test_a_lesson_with_no_shared_words_in_a_different_but_overlapping_scope_is_not_flagged(self):
         self.record(rule="Run tests with make test.", why="database", scope={"paths": ["src/**"]})
         r = self.add(lesson(rule="Keep money as integer cents.", why="floats", scope={"paths": ["src/api/**"]}))
@@ -250,6 +256,42 @@ class Conflicts(PluginTest):
         r = self.add(lesson(rule="Brand new unrelated words.", why="w", scope=INSTALL))
         self.assert_refused(r)
         self.assertEqual(r.err.count("\n  - L-"), 5, r.err)
+
+    # --- rival tools (#74) ----------------------------------------------------------------------
+
+    NPM_NOT_PNPM = dict(rule="Use npm, not pnpm, to install or add packages.", why="npm rewrites the lockfile.",
+                        scope={"commands": ["^pnpm "], "tasks": ["dependencies", "install", "packages"]})
+
+    def test_a_new_lesson_naming_another_tool_of_the_group_is_a_possible_conflict(self):
+        self.record(**self.NPM_NOT_PNPM)
+        r = self.add(lesson(rule="yarn is our package manager", why="one lockfile", scope={"always": True}))
+        self.assert_refused(r, "L-0001", "names yarn where it names npm, pnpm", "--supersedes L-0001")
+        self.assertEqual(r.err.count("\n  - L-"), 1, r.err)
+
+    def test_a_rival_tool_named_in_a_longer_rule_is_still_a_possible_conflict(self):
+        self.record(**self.NPM_NOT_PNPM)
+        r = self.add(lesson(rule="Use yarn as the package manager for installing and managing packages.",
+                            why="one lockfile", scope={"always": True}))
+        self.assert_refused(r, "L-0001", "names yarn where it names npm, pnpm")
+        self.assertEqual(r.err.count("\n  - L-"), 1, r.err)
+
+    def test_rival_tools_in_scopes_that_do_not_overlap_are_not_a_conflict(self):
+        self.record(**{**self.NPM_NOT_PNPM, "scope": {"paths": ["web/**"]}})
+        r = self.add(lesson(rule="yarn is our package manager", why="one lockfile", scope={"paths": ["api/**"]}))
+        self.assertEqual(r.code, 0, r)
+        self.assertEqual(len(self.project.lesson_files()), 2)
+
+    def test_a_rival_tool_on_a_block_lesson_is_refused_and_only_the_person_may_supersede_it(self):
+        self.record(**self.NPM_NOT_PNPM)
+        self.project.set_mode("L-0001", "block")
+        yarn = json.dumps(lesson(rule="yarn is our package manager", why="one lockfile", scope={"always": True}))
+        r = self.project.nsit("add", stdin=yarn, env={"CLAUDECODE": "1"})
+        self.assert_refused(r, "L-0001", "names yarn where it names npm, pnpm")
+        r = self.project.nsit("add", "--supersedes", "L-0001", stdin=yarn, env={"CLAUDECODE": "1"})
+        self.assertEqual(r.code, 2, r)
+        self.assertIn("only the person can", r.err)
+        self.assertEqual(self.archived(), [])
+        self.assertEqual(len(self.project.lesson_files()), 1)
 
     # --- choosing ------------------------------------------------------------------------------
 

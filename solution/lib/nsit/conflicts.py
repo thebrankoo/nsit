@@ -1,8 +1,10 @@
 """Conflict finder: before `nsit add` keeps a lesson, which active lessons might contradict or repeat it?
 
-Three signals, strongest first:
+Four signals, strongest first:
   - the same `target` in an overlapping scope with opposite polarity (forbid / require) is a certain conflict; with
     the same polarity it is a likely duplicate;
+  - rival tools in an overlapping scope: one lesson names a tool of a group (npm / pnpm / yarn / bun) and the other
+    names a different one of the same group ("use npm" against "yarn is our package manager") is a possible conflict;
   - words in common (rule and target) in an overlapping scope is a possible conflict;
   - every lesson with the very same scope is a possible conflict, whatever its words ("use pnpm" and "use
     npm" share none): Claude decides, with the candidates in front of it.
@@ -22,6 +24,19 @@ _STOPWORDS = frozenset(
     "a an the to of and or in on at for with without from by as is are be been was it its this that these those "
     "use using used do does dont not never no always must should shall will can only any all each every when "
     "if then than instead rather we you they i our your their so but also again".split())
+
+# Tools that do the same job: a line naming one and a lesson naming another are about the same choice.
+ALTERNATIVES = [
+    {"npm", "pnpm", "yarn", "bun"},
+    {"pip", "pipenv", "poetry", "uv", "conda"},
+    {"jest", "vitest", "mocha", "ava"},
+    {"black", "ruff", "autopep8", "yapf"},
+    {"eslint", "biome"},
+    {"webpack", "vite", "esbuild", "rollup", "parcel"},
+    {"make", "just", "task"},
+]
+
+_TOKEN = re.compile(r"[a-z0-9]+")
 
 
 # --- scopes -------------------------------------------------------------------------------------
@@ -79,7 +94,11 @@ def words(fm):
     for w in re.findall(r"[a-z0-9]+", text):
         if w in _STOPWORDS or len(w) < 2:
             continue
-        words.add(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
+        if w.endswith("ing") and len(w) - 3 >= 4:
+            # installing -> install, linting -> lint; short words (thing, string, bring) keep their ending
+            words.add(w[:-3])
+        else:
+            words.add(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
     return words
 
 
@@ -95,6 +114,21 @@ def shared_words(a, b):
 
 def norm(text):
     return re.sub(r"[\s.!]+$", "", " ".join((text or "").split()).casefold())
+
+
+def _tokens(text):
+    return set(_TOKEN.findall(text.lower()))
+
+
+def _rivals(a_text, b_text):
+    """The tools the two texts each name from one group of alternatives, if they chose different ones (and
+    the second text does not name the first text's own choice too), else None."""
+    mine, theirs = _tokens(a_text), _tokens(b_text)
+    for group in ALTERNATIVES:
+        a, b = mine & group, theirs & group
+        if a and b and not (a & b):
+            return sorted(a), sorted(b)
+    return None
 
 
 def _target(fm):
@@ -127,13 +161,20 @@ def candidates(active, new):
             found.append({"path": path, "lesson": fm, "certain": bool(opposite), "why": how,
                           "rank": (0 if opposite else 1, 0)})
             continue
+        rivals = _rivals(f"{new.get('rule') or ''} {new.get('target') or ''}",
+                         f"{fm.get('rule') or ''} {fm.get('target') or ''}") if overlap else None
         common = shared_words(fm, new) if overlap else []
-        if common:
-            found.append({"path": path, "lesson": fm, "certain": False, "rank": (2, -len(common)),
+        if rivals:
+            new_tools, old_tools = rivals
+            why = f"possible conflict: names {', '.join(new_tools)} where it names {', '.join(old_tools)}"
+            found.append({"path": path, "lesson": fm, "certain": False, "rank": (2, 0),
+                          "why": why + ("; same scope" if same else "")})
+        elif common:
+            found.append({"path": path, "lesson": fm, "certain": False, "rank": (3, -len(common)),
                           "why": "possible conflict: shares " + ", ".join(common)
                                  + ("; same scope" if same else "")})
         elif same:
-            found.append({"path": path, "lesson": fm, "certain": False, "rank": (3, 0),
+            found.append({"path": path, "lesson": fm, "certain": False, "rank": (4, 0),
                           "why": "possible conflict: same scope"})
     found.sort(key=lambda c: (c["rank"], c["lesson"].get("id") or ""))
     return found[:MAX_CANDIDATES]

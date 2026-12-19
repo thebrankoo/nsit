@@ -4,8 +4,8 @@ The plugin never appends a lesson to an instruction file and never writes to one
 fix, and Claude fixes it in place with its Edit tool, so the person approves each edit. Three kinds of line:
 
   - contradicted: an active lesson may say the opposite ("Use npm" against a lesson "Use pnpm"). The same
-    signals as between two lessons (conflicts.py), plus rival tools (npm / pnpm / yarn) and the lesson's
-    target named in the line. Over-reporting is the safe side: Claude reads both and decides;
+    signals as between two lessons (conflicts.py), with the line's own words standing in for a lesson's rule,
+    and the lesson's target named in the line. Over-reporting is the safe side: Claude reads both and decides;
   - moved: the line names a path that no longer exists, with where git or the file name says it went;
   - duplicate: two lines say the same thing, in one file or two.
 """
@@ -24,17 +24,6 @@ MAX_BYTES = 256 * 1024
 MAX_SHOWN = 160
 MAX_NEW_PLACES = 3
 
-# Tools that do the same job: a line naming one and a lesson naming another are about the same choice.
-ALTERNATIVES = [
-    {"npm", "pnpm", "yarn", "bun"},
-    {"pip", "pipenv", "poetry", "uv", "conda"},
-    {"jest", "vitest", "mocha", "ava"},
-    {"black", "ruff", "autopep8", "yapf"},
-    {"eslint", "biome"},
-    {"webpack", "vite", "esbuild", "rollup", "parcel"},
-    {"make", "just", "task"},
-]
-
 _FILE_EXTENSIONS = frozenset(
     "json js jsx mjs cjs ts tsx py md yml yaml toml cfg ini sh rb go rs java kt swift css scss html txt lock sql "
     "c h cpp xml env gradle".split())
@@ -44,7 +33,6 @@ _TAG_ONLY = re.compile(r"^\s*</?[\w-]+>\s*$")
 _BACKTICKED = re.compile(r"`([^`\n]+)`")
 _BARE_PATH = re.compile(r"(?<![\w`/.~@$-])((?:[\w.-]+/)+[\w.-]*)")
 _NOT_A_PATH = re.compile(r"[\s*?\[\]{}<>$|\\=:;,()'\"]|^[-~@/]")
-_TOKEN = re.compile(r"[a-z0-9]+")
 
 
 class Line:
@@ -137,21 +125,6 @@ def _frontmatter_paths(block):
 
 # --- contradictions -----------------------------------------------------------------------------
 
-def _tokens(text):
-    return set(_TOKEN.findall(text.lower()))
-
-
-def _rivals(line_text, rule_text):
-    """The tools the line and the rule each name from one group of alternatives, if they chose different
-    ones (and the rule does not name the line's own choice too), else None."""
-    mine, theirs = _tokens(line_text), _tokens(rule_text)
-    for group in ALTERNATIVES:
-        a, b = mine & group, theirs & group
-        if a and b and not (a & b):
-            return sorted(a), sorted(b)
-    return None
-
-
 def _scopes_meet(line, fm):
     wanted = [p for p in ((fm.get("scope") or {}).get("paths") or []) if isinstance(p, str)]
     if not line.paths or not wanted:
@@ -165,7 +138,7 @@ def _why(line, fm):
     text = plain(line.text)
     if conflicts.norm(text) == conflicts.norm(rule):
         return None  # the lesson's own words: nothing says the opposite
-    rivals = _rivals(text, f"{rule} {target}")
+    rivals = conflicts._rivals(text, f"{rule} {target}")
     if rivals:
         return f"the line names {', '.join(rivals[0])} where the lesson names {', '.join(rivals[1])}"
     common = conflicts.shared_words(line.as_lesson(), fm)
