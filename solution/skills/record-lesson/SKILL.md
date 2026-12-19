@@ -131,7 +131,7 @@ nsit end L-0001 --because "the vendor confirmed the API freeze on the 5th"
 
 It moves the lesson to `.claude/nsit/lessons/archive/` with the reason, and it is never shown again. The same command ends any remind lesson the person says no longer applies. A gate or block lesson only the person can end, change or replace: when `nsit` refuses, put the command in your reply, even if they asked for a short one. `nsit skip` is not the answer.
 
-A **gate** or **block** lesson is not yours to end, update or supersede: `nsit end`, `nsit add --update` and `nsit add --supersedes` refuse it when you run them, and change nothing. When its end condition has come true, or you think it no longer fits, tell the person why. They lift it from their own terminal (`nsit end <id> --because "…"`) or by editing or deleting the lesson file.
+A **gate** or **block** lesson is not yours to end, update or supersede: `nsit end`, `nsit add --update` and `nsit add --supersedes` refuse it when you run them, and change nothing. When its end condition has come true, or you think it no longer fits, tell the person why. They lift it from their own terminal (`nsit end <id> --because "…"`) or by editing or deleting the lesson file. The refusal is kept, and the next session start reminds the person too, but that is no reason to leave the command out of your reply.
 
 ## When a command failed
 

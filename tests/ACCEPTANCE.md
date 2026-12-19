@@ -73,6 +73,7 @@ Each job has at least one scenario in `test_acceptance.py` that runs through sev
 | 35 | Block only where the action can be checked | `test_escalate_and_block: StartingMode.a_never_lesson_with_nothing_to_check_caps_at_gate`, `.a_never_rule_about_what_is_written_in_a_folder_is_not_checkable_by_the_folder` |
 | 36 | An uncheckable lesson caps at gate | `test_escalate_and_block: RepeatedCorrections.without_anything_to_check_they_escalate_only_to_gate` |
 | 37 | Violations kept on the lesson | `test_escalate_and_block: EscalationByEdits.*`, Job6. Hand-edited nonsense counts again from one (`test_edge_cases: HandEdits.a_violation_count_that_is_not_a_number_starts_again_from_one`). **Gap:** a mode written in capitals (`"BLOCK"`) silently counts as remind (`HandEdits.a_mode_in_capitals_still_counts`) |
+| — | Only the person lifts a gate or block; a refused lift is kept and named at the next session start (#44, #69, #75) | `test_person_lifts_blocks: ClaudeIsRefused.*`, `PendingLifts.*`, `PendingLiftsAtSessionStart.*` |
 
 ### Ending and staleness (38–46)
 

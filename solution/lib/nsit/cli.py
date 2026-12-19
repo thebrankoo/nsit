@@ -3,7 +3,7 @@ so Claude can fix the call in the same turn."""
 import json
 import os
 
-from . import conflicts, drafts, ending, failures, ids, instructions, judge
+from . import conflicts, drafts, ending, failures, ids, instructions, judge, lifts
 from . import lesson as lessonfmt
 from . import redact, remarks, render
 from .store import Store, now, root_for_cli
@@ -139,6 +139,9 @@ def add(store, args, stdin, stdout, stderr):
                 return 2
             held = _held(decision)
             if held and choice["kind"] in ("supersede", "update"):
+                for _, old in _targets(decision):  # each gate or block lesson it would change: pending (ADR 0012)
+                    if old.get("mode") in PROTECTED:
+                        lifts.record(store, old, choice["kind"], store.read_turn())
                 stderr.write(_person_only("nsit add", *held, store, "change"))
                 return 2
             if held:  # the same gate or block lesson said again: it is already there, and stays as it is
@@ -191,6 +194,7 @@ def add(store, args, stdin, stdout, stderr):
         stdout.write("It was the same rule in the same scope as that lesson, so --distinct was not applied.\n")
     for old_id, target in archived:
         stdout.write(f"Superseded {old_id}: moved to {target.relative_to(store.root)}\n")
+    lifts.drop(store, [fm["id"]] if updated else [old_id for old_id, _ in archived])  # the person changed it (ADR 0012)
     stdout.write(instructions.pointer(store.root, [(path, fm)]))
     return 0
 
@@ -340,13 +344,17 @@ def _from_claude():
     return os.environ.get("CLAUDECODE") == "1"
 
 
+def _targets(decision):
+    """Every (path, lesson) this decision would change."""
+    return decision.get("targets") or ([decision["target"]] if decision.get("target") else [])
+
+
 def _held(decision):
     """(path, lesson) of the first gate or block lesson this decision would change, when Claude runs it; else
     None. One is enough to refuse the whole command, whatever else it lists."""
     if not _from_claude():
         return None
-    targets = decision.get("targets") or ([decision["target"]] if decision.get("target") else [])
-    return next(((p, fm) for p, fm in targets if fm.get("mode") in PROTECTED), None)
+    return next(((p, fm) for p, fm in _targets(decision) if fm.get("mode") in PROTECTED), None)
 
 
 def _person_only(who, path, fm, store, verb):
@@ -400,12 +408,14 @@ def end(store, args, stdout, stderr):
     path, fm = found
     claude = _from_claude()
     if claude and fm.get("mode") in PROTECTED:
+        lifts.record(store, fm, "end", store.read_turn())  # the refusal is kept as a pending lift (ADR 0012)
         stderr.write(_person_only("nsit end", path, fm, store, "lift"))
         return 2
     try:
         done = store.end_lesson(path, fm, reason, "claude" if claude else "person")
     except redact.SecretRefused as e:
         return _refuse(stderr, e, "nsit end")
+    lifts.drop(store, [fm["id"]])  # ended: any pending lift for it is done with (ADR 0012)
     if done is None:  # another session ended it between the lookup and the lock
         stdout.write(f"{fm['id']} was already ended by another session: nothing was changed.\n")
         return 0

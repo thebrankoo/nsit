@@ -6,6 +6,7 @@
     drafts/D-<n>.md          remarks flagged as lessons but never recorded (gitignored, see drafts.py)
     failures.json            the latest failed commands, kept across sessions (gitignored, see failures.py)
     remarks.json             the person's words from the last turns Claude skipped (gitignored, see remarks.py)
+    lifts.json               the gate or block lessons Claude was refused ending or changing (gitignored, see lifts.py)
     .state/                  scratch, gitignored: the messages that were not typed, without their text
                              (skipped.jsonl), the locks, and one folder per session:
     .state/<session>/        that session's current turn (turn.json), the judge's verdicts (judge-*.json),
@@ -43,7 +44,8 @@ SWEEP_CLAIM_STALE = 300  # seconds: far past the 10 s a hook may run
 # What .state/ held at its top before it had one folder per session (#40): swept at session start.
 LEGACY_STATE = ("turn.json", "shown.json", "shown.lock", "stale-reported.json")
 LEGACY_PREFIXES = ("judge-", "crons-")
-GITIGNORE = [".state/", "drafts/", "failures.json", "failures.lock", "remarks.json", "remarks.lock"]
+GITIGNORE = [".state/", "drafts/", "failures.json", "failures.lock", "remarks.json", "remarks.lock", "lifts.json",
+             "lifts.lock"]
 GITATTRIBUTES = ["log.jsonl merge=union"]
 
 

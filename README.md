@@ -190,6 +190,8 @@ Everything is in the project, under `.claude/nsit/`. Nothing is written to your 
 | `.claude/nsit/remarks.json` | Skipped remarks: your words (redacted) from the last 20 messages Claude decided were one-offs, so saying one again is noticed (ADR 0010) | gitignored |
 | `.claude/nsit/failures.lock` | Empty lock file, so two hooks running at once don't both rewrite `failures.json` and lose a failure | gitignored |
 | `.claude/nsit/remarks.lock` | Empty lock file, so two hooks running at once don't both rewrite `remarks.json` and lose a remark | gitignored |
+| `.claude/nsit/lifts.json` | Pending lifts: gate or block lessons Claude was refused ending or changing, kept so the next session start names them with the command you run (ADR 0012) | gitignored |
+| `.claude/nsit/lifts.lock` | Empty lock file, so two hooks running at once don't both rewrite `lifts.json` and lose a pending lift | gitignored |
 | `.claude/nsit/.state/` | Session scratch, one folder per session (`.state/<session_id>/`: the current turn, what was already shown, judge verdicts, and `crons.json`, SHA-256 hashes of the session's scheduled prompts), so two sessions open in one project keep their own. A session start clears its own folder (compaction keeps the turn, verdicts and hashes), a session end deletes it, and a folder untouched for a day is swept at the next session start, its pending remark kept as a draft. Shared by all sessions: the skip record `skipped.jsonl` (the newest 200 lines) | gitignored |
 | `.claude/nsit/.gitignore` | Created by the plugin to keep the gitignored items above out of git | committed |
 | `.claude/nsit/.gitattributes` | Created by the plugin with `log.jsonl merge=union`, so merging two branches that both recorded lessons keeps both sides' log lines instead of conflicting; other lines you add are kept | committed |
@@ -243,6 +245,7 @@ Every lesson id is unique across active and archived lessons. Two branches that 
 Claude can end, rewrite or replace a `remind` lesson. A `gate` or `block` lesson is **yours**.
 
 - If Claude runs `nsit end`, `nsit add --update` or `nsit add --supersedes` on one, the command refuses and changes nothing. Claude tells you why it thinks the lesson should go.
+- The refused lift is kept in `.claude/nsit/lifts.json` (gitignored). Every session start names it to Claude and to you, with `nsit end L-0001 --because "..."`, until you end the lesson or change it. Nothing is written to the log or the lesson file.
 - You lift it from your own terminal with `nsit end L-0001 --because "..."`, or by editing or deleting its file.
 - Editing the file directly is left to Claude Code's own permissions and to your review of the diff (ADR 0012).
 
