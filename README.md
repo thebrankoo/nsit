@@ -245,6 +245,7 @@ Every lesson id is unique across active and archived lessons. Two branches that 
 Claude can end, rewrite or replace a `remind` lesson. A `gate` or `block` lesson is **yours**.
 
 - If Claude runs `nsit end`, `nsit add --update` or `nsit add --supersedes` on one, the command refuses and changes nothing. Claude tells you why it thinks the lesson should go.
+- The refused lift is kept in `.claude/nsit/lifts.json` (gitignored). Every session start names it to Claude and to you, with `nsit end L-0001 --because "..."`, until you end the lesson or change it. Nothing is written to the log or the lesson file.
 - You lift it from your own terminal with `nsit end L-0001 --because "..."`, or by editing or deleting its file.
 - Editing the file directly is left to Claude Code's own permissions and to your review of the diff (ADR 0012).
 

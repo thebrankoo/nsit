@@ -5,7 +5,7 @@ A Claude Code plugin that keeps what a person tells Claude once (decisions, corr
 ## Kept knowledge
 
 **Store**:
-The `.claude/nsit/` folder and everything in it: lessons, the archive, drafts, `log.jsonl` and the gitignored `.state/`. See ADR 0011 for symlinks in it.
+The `.claude/nsit/` folder and everything in it: lessons, the archive, drafts, `log.jsonl`, the gitignored `lifts.json` (pending lifts) and the gitignored `.state/`. See ADR 0011 for symlinks in it.
 _Avoid_: memory, cache
 
 **Lesson**:
@@ -117,6 +117,10 @@ Said of a lesson whose end condition was met, or that someone ended with `nsit e
 
 **Lift**:
 To end, update or supersede a gate or block lesson, or edit or delete its file. Only the person lifts one: Claude's `nsit end`, `nsit add --update` and `nsit add --supersedes` refuse it (ADR 0012). Claude ends, updates and supersedes remind lessons freely.
+
+**Pending lift**:
+A refused lift that the plugin keeps in `.claude/nsit/lifts.json` (gitignored), so the person hears of it. Every session start names it to Claude and to the person, with the `nsit end` command the person runs, until the person ends or changes the lesson, or the lesson stops being a gate or block lesson with the same rule (ADR 0012).
+_Avoid_: request, appeal
 
 **Archive**:
 Where ended and superseded lessons are kept (`.claude/nsit/lessons/archive/`): still readable as history, never shown to Claude again.
