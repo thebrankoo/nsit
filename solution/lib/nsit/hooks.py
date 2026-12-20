@@ -483,7 +483,8 @@ def pre_tool_use(payload, store):
         command = (payload.get("tool_input") or {}).get("command")
         if not is_exact_nsit(command):
             lessons = store.lessons()  # read once, for the block step and the gate step
-            return _block_command(payload, store, lessons) or _gate_command(payload, store, lessons)
+            return (_moved_script(payload, store) or _block_command(payload, store, lessons)
+                    or _gate_command(payload, store, lessons))
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
                                        "permissionDecisionReason": "nsit: recording this project's lessons"}}
     lessons = store.lessons()  # read once, for the block step and the gate step
@@ -500,6 +501,20 @@ def _block(tool, payload, store, lessons):
     broken = enforce.violated_by_edit(store, _in_block(store, lessons), tool, payload.get("tool_input"),
                                       payload.get("cwd"))
     return _deny(render.blocked(_scrubbed(store, broken))) if broken else None
+
+
+def _moved_script(payload, store):
+    """Refuse, every time, a Bash command that runs a script git shows moved, naming its new path. It runs before the
+    block and gate steps, so the refusal does not use up a gate. A check that fails (git missing, a timeout) lets
+    the command through: it never breaks the hook."""
+    command = _command_of(payload)
+    if command is None:
+        return None
+    try:
+        moved = stale.moved_scripts(store.root, payload.get("cwd"), command)
+    except Exception:
+        return None
+    return _deny(render.moved_scripts(moved)) if moved else None
 
 
 def _block_command(payload, store, lessons):

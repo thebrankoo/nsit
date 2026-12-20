@@ -341,6 +341,14 @@ def stale_report(repaired=(), stale=(), revived=(), instructions=()):
     return "\n".join(out)
 
 
+def moved_scripts(pairs):
+    """The reason a Bash command is refused: the script it runs is not there any more, and git shows it moved."""
+    head = ("[nsit] This command runs a script that is not there any more, and git shows it moved. Run it by its new "
+            "path (paths are from the project root):")
+    return "\n".join([head, *(f"- `{old}` moved to `{new}`" for old, new in pairs),
+                      "If CLAUDE.md names the old path, tell the person; do not edit it."])
+
+
 # --- catching remarks (ticket #4) ----------------------------------------------------------------------
 
 NUDGE = (

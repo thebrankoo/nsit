@@ -88,6 +88,8 @@ Each job has at least one scenario in `test_acceptance.py` that runs through sev
 | 44 | Gone without a rename: stale and shown | `test_stale: DeletedAnchors.*`, Job2 |
 | 45 | Paths in `CLAUDE.md` and `.claude/rules/` checked too | `test_stale: StaleInstructions.*`, Job2 |
 | 46 | Re-checked after `mv` and `git mv` | `test_stale: RenamedAnchors.git_mv_*`, `.a_plain_mv_that_git_never_saw_is_found_too`, `DeletedAnchors.mid_session_a_deletion_through_mv_is_noticed` |
+| — | A Bash command that runs a script git shows moved is named with its new path (#76) | `test_moved_scripts: MovedScripts.*` |
+| — | A command running a script that moved is refused, naming the new path, before any gate (#76) | `test_stale: MovedScripts.*` |
 
 ### Learning from failures (47–51)
 

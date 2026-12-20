@@ -325,5 +325,82 @@ class StaleInstructions(StaleTest):
         self.assertNotIn("ghp_", ctx)
 
 
+def decision(result):
+    """(permissionDecision, reason) of a PreToolUse answer, or (None, None) if the hook said nothing."""
+    if not result.out.strip():
+        return None, None
+    out = result.json()["hookSpecificOutput"]
+    assert out["hookEventName"] == "PreToolUse", out
+    return out.get("permissionDecision"), out.get("permissionDecisionReason")
+
+
+SPELLINGS = ["scripts/seed_db.sh", "./scripts/seed_db.sh", "bash scripts/seed_db.sh"]
+
+
+class MovedScripts(StaleTest):
+    def setUp(self):
+        super().setUp()
+        self.write("scripts/seed_db.sh", "echo seed\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "the seed script")
+        self.s = Session(self.project)
+        self.s.start()
+        self.s.say("work on the project")
+
+    def move_seed(self):
+        self.write("bin/.keep", "")
+        self.git("mv", "scripts/seed_db.sh", "bin/seed.sh")
+
+    def test_a_command_running_a_moved_script_is_refused_naming_the_new_path(self):
+        self.move_seed()
+        for command in SPELLINGS:
+            with self.subTest(command=command):
+                verdict, reason = decision(self.s.pre_bash(command))
+                self.assertEqual(verdict, "deny")
+                self.assertIn("bin/seed.sh", reason)
+
+    def test_the_refusal_is_given_again_every_time(self):
+        self.move_seed()
+        for _ in range(2):
+            verdict, reason = decision(self.s.pre_bash("scripts/seed_db.sh"))
+            self.assertEqual(verdict, "deny")
+            self.assertIn("bin/seed.sh", reason)
+
+    def test_a_script_in_place_is_not_refused(self):
+        for command in SPELLINGS:
+            with self.subTest(command=command):
+                self.assertNotEqual(decision(self.s.pre_bash(command))[0], "deny")
+
+    def test_a_script_never_in_git_is_not_refused(self):
+        self.assertNotEqual(decision(self.s.pre_bash("scripts/never_existed.sh"))[0], "deny")
+
+    def test_a_script_deleted_with_git_rm_and_no_rename_is_not_refused(self):
+        self.git("rm", "-q", "scripts/seed_db.sh")
+        self.assertNotEqual(decision(self.s.pre_bash("scripts/seed_db.sh"))[0], "deny")
+
+    def test_a_plain_mv_that_git_sees_as_a_rename_is_refused_too(self):
+        self.write("bin/.keep", "")
+        self.sh("mv", "scripts/seed_db.sh", "bin/seed.sh")
+        verdict, reason = decision(self.s.pre_bash("scripts/seed_db.sh"))
+        self.assertEqual(verdict, "deny")
+        self.assertIn("bin/seed.sh", reason)
+
+    def test_the_refusal_does_not_use_up_a_gate_lesson(self):
+        data = lesson(rule="Run the seed with make seed, not the script.", why="make sets up the database.",
+                      scope={"commands": [r"\bseed_db\b"]})
+        self.assertEqual(self.s.add(data, "--distinct").code, 0)
+        for f in self.project.lesson_files():
+            self.project.set_mode("-".join(f.name.split("-")[:2]), "gate")
+        self.move_seed()
+        verdict, reason = decision(self.s.pre_bash("scripts/seed_db.sh"))
+        self.assertEqual(verdict, "deny")
+        self.assertIn("bin/seed.sh", reason)
+        self.assertNotIn("make seed", reason)
+        self.git("mv", "bin/seed.sh", "scripts/seed_db.sh")  # back in place: the gate is the first refusal now
+        verdict, reason = decision(self.s.pre_bash("scripts/seed_db.sh"))
+        self.assertEqual(verdict, "deny")
+        self.assertIn("make seed", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
