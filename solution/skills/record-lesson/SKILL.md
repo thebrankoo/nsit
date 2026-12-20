@@ -42,7 +42,7 @@ If the shell says `nsit` is not found, don't work around it: tell the person the
 Fields:
 
 - `rule` (required): one sentence, an instruction you could follow without context. At most 300 characters.
-- `why` (required): one sentence on the reason, so edge cases can be judged. At most 600 characters.
+- `why` (required): the person's own reason, in one sentence, so edge cases can be judged. If they gave none, write `"not stated"`. Never write a reason for them: a made-up one sits next to their words as if they said it. At most 600 characters.
 - `source` (required): `{"by": "user", "words": "<their exact words>"}`, quoting the part of their message that states the lesson. Use `"by": "failure"` for a lesson learned from a failed command. Session and time are filled in by the plugin. Your quote is kept to 600 characters.
 - `scope` (required): where it applies. Prefer the narrowest scope that is true:
   - `"paths"`: globs, e.g. `["src/billing/**"]`; a name with no slash (`package.json`, `migrations`) matches in any folder, and `/package.json` is only the root one;
@@ -116,6 +116,17 @@ nsit add <<'EOF'
  "source": {"by": "user", "words": "leave src/pages/pricing alone until the redesign PR is merged"},
  "scope": {"paths": ["src/pages/pricing/**"]},
  "until": "the pricing redesign PR is merged"}
+EOF
+```
+
+The person: "always store timestamps in UTC" (no reason given)
+
+```bash
+nsit add <<'EOF'
+{"rule": "Store timestamps in UTC.",
+ "why": "not stated",
+ "source": {"by": "user", "words": "always store timestamps in UTC"},
+ "scope": {"tasks": ["timestamps", "dates"]}}
 EOF
 ```
 
