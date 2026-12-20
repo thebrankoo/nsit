@@ -5,7 +5,7 @@ import sys
 import unittest
 from unittest import mock
 
-from harness import PLUGIN, PluginTest
+from harness import PLUGIN, PluginTest, Session, lesson
 
 sys.path.insert(0, str(PLUGIN / "lib"))
 
@@ -140,6 +140,108 @@ class LearnedStore(PluginTest):
         self.assertTrue(self.project.git_ignored(".claude/nsit/learned.json"))
         self.assertTrue(self.project.git_ignored(".claude/nsit/learned.lock"))
         self.assertIn("learned.json", (self.store.dir / ".gitignore").read_text().split())
+
+
+CLI = lesson(rule="Document every new flag in the README.", scope={"tasks": ["flag", "cli"]})
+WRAPPED_NOT_TYPED = '<task-notification>\n<task-id>a1b2c3</task-id>\n<status>completed</status>\n' \
+                    '<result>add the --json flag to the cli</result>\n</task-notification>'
+
+
+class TaskLessonLearnsPaths(PluginTest):
+    """GH-78: a task lesson comes up on the files Claude edited in a turn whose message matched its keywords, with no
+    keyword in later messages. Learned paths show and gate; they never block or count a violation."""
+
+    def setUp(self):
+        super().setUp()
+        self.s1 = Session(self.project)
+        self.s1.start()
+        self.s1.say("work on the project")
+
+    def record_cli(self):
+        r = self.s1.add(CLI, "--distinct")
+        self.assertEqual(r.code, 0, r)
+        return "-".join(self.project.lesson_files()[0].name.split("-")[:2])  # L-0001
+
+    def new_session(self):
+        s = Session(self.project)
+        s.start()
+        return s
+
+    def learn_cli_on(self, rel, prompt="add the --json flag"):
+        """Session 1: a message with the keyword, then an edit of `rel`."""
+        self.record_cli()
+        self.s1.say(prompt)
+        self.s1.post_edit(rel)
+
+    def test_acceptance_scenario_shown_on_read_without_keyword_and_gated_on_edit(self):
+        lid = self.record_cli()
+        self.s1.say("add the --json flag")
+        self.s1.post_edit("src/cli.py")
+
+        s2 = self.new_session()
+        self.assertEqual(s2.say("add a --verbose option").out, "")
+        r = s2.read("src/cli.py")
+        self.assertIn("Document every new flag in the README.", r.context(), r)
+
+        self.project.set_mode(lid, "gate")
+        s3 = self.new_session()
+        self.assertEqual(s3.say("add a --verbose option").out, "")
+        denied = s3.pre_edit("src/cli.py")
+        self.assertIn('"deny"', denied.out, denied)
+        self.assertIn("Document every new flag in the README.", denied.out)
+        self.assertEqual(s3.pre_edit("src/cli.py").out, "")  # the retry is allowed
+
+    def test_an_edit_in_a_turn_with_no_matching_task_lesson_learns_nothing(self):
+        self.record_cli()
+        self.s1.say("rename the shipping helper")
+        self.s1.post_edit("src/cli.py")
+        s2 = self.new_session()
+        self.assertEqual(s2.read("src/cli.py").out, "")
+
+    def test_a_file_not_edited_in_the_keyword_turn_stays_silent(self):
+        self.learn_cli_on("src/cli.py")
+        s2 = self.new_session()
+        self.assertEqual(s2.read("src/other.py").out, "")
+        self.assertIn("Document every new flag", s2.read("src/cli.py").context())
+
+    def test_a_message_that_was_not_typed_teaches_no_paths(self):
+        self.record_cli()
+        self.s1.say("rename the shipping helper")  # typed, no keyword: the turn has no task lessons
+        self.s1.say(WRAPPED_NOT_TYPED)  # not typed, holds a keyword
+        self.s1.post_edit("src/cli.py")
+        s2 = self.new_session()
+        self.assertEqual(s2.read("src/cli.py").out, "")
+
+    def test_a_not_typed_message_after_a_keyword_turn_does_not_extend_its_learning(self):
+        self.record_cli()
+        self.s1.say("add the --json flag")  # typed, keyword: the turn has the task lesson
+        self.s1.say(WRAPPED_NOT_TYPED)  # not typed: another prompt_id, so the edit does not belong to the turn
+        self.s1.post_edit("src/cli.py")
+        s2 = self.new_session()
+        self.assertEqual(s2.read("src/cli.py").out, "")
+
+    def test_a_reworded_lesson_is_not_shown_on_its_old_learned_paths(self):
+        lid = self.record_cli()
+        self.s1.say("add the --json flag")
+        self.s1.post_edit("src/cli.py")
+        r = self.s1.add(lesson(rule="Document every new CLI flag in docs/cli.md.", scope={"tasks": ["flag", "cli"]}),
+                        "--update", lid)
+        self.assertEqual(r.code, 0, r)
+        s2 = self.new_session()
+        self.assertEqual(s2.read("src/cli.py").out, "")
+
+    def test_a_learned_path_never_blocks_a_block_mode_lesson(self):
+        lid = self.record_cli()
+        self.s1.say("add the --json flag")
+        self.s1.post_edit("src/cli.py")
+        self.project.set_mode(lid, "block")
+        s2 = self.new_session()
+        s2.say("add a --verbose option")
+        first = s2.pre_edit("src/cli.py")  # the once-per-session gate refusal for a shown lesson
+        self.assertIn('"deny"', first.out, first)
+        for _ in range(2):
+            self.assertEqual(s2.pre_edit("src/cli.py").out, "")
+        self.assertEqual(s2.pre_edit("src/other.py").out, "")
 
 
 if __name__ == "__main__":

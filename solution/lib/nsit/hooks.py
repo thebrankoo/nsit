@@ -9,7 +9,7 @@ import json
 import os
 import shlex
 
-from . import drafts, ending, enforce, failures, ids, judge, lifts, origin, patterns, stale
+from . import drafts, ending, enforce, failures, ids, judge, learned, lifts, origin, patterns, stale
 from . import lesson as lessonfmt
 from . import redact, remarks, render, scope
 from .approve import is_exact_nsit
@@ -231,17 +231,20 @@ def user_prompt_submit(payload, store):
         return _inject_for_message(payload, store, prompt)
     drafts.flush(store)  # the previous turn, if it ended without a lesson or a skip (an interrupt, say)
     judge.forget_other_turns(store, payload.get("prompt_id"))  # after the flush: it reads that turn's verdict
+    lessons = store.lessons()  # read once for the steps below: the turn's task lessons, the injection, corrections
+    task_ids = [fm.get("id") for _, fm in lessons if fm.get("status") == "active"
+                and scope.task_matches((fm.get("scope") or {}).get("tasks") or [], prompt)]  # kept for learned paths
     matched = patterns.flag(prompt)
     turn = {"session_id": payload.get("session_id"), "prompt_id": payload.get("prompt_id"),
             "prompt": prompt, "time": now(), "flagged": matched, "confident": patterns.is_confident(matched),
-            "recorded": None, "blocked": False, "drafted": False}
+            "recorded": None, "blocked": False, "drafted": False,
+            "task_lessons": [i for i in task_ids if isinstance(i, str)]}
     try:
         store.write_turn(turn)
     except redact.SecretRefused:  # keep who and when, never a prompt that can't be made safe
         store.write_turn({**turn, "prompt": ""})
     earlier = [(r["id"], r["words"]) for r in remarks.all_remarks(store)]  # so a returning remark is noticed
     judge.start(store, payload.get("prompt_id"), prompt, earlier)  # detached: nothing here waits for it
-    lessons = store.lessons()  # read once for both steps below
     out = _inject_for_message(payload, store, prompt, lessons)
     again = _repeated_corrections(store, prompt, matched, lessons)
     if again:
@@ -349,13 +352,37 @@ def post_tool_use(payload, store):
         return _joined("PostToolUse", _violation_note(counted), _command_lessons(payload, store, broken_ids),
                        _bash_worked(payload, store))
     if tool in scope.EDIT_TOOLS:
-        return _violation_note(_violations(payload, store))
+        note = _violation_note(_violations(payload, store))
+        _learn_paths(payload, store)
+        return note
     hit = scope.touched(payload.get("tool_name"), payload.get("tool_input"), payload.get("cwd"), store.root)
     if hit is None:
         return None
     rel, folder = hit
+    known = learned.all_learned(store)
     return _inject("PostToolUse", "paths", payload, store,
-                   lambda fm: scope.path_in_scope(rel, (fm.get("scope") or {}).get("paths") or [], folder))
+                   lambda fm: scope.path_in_scope(rel, (fm.get("scope") or {}).get("paths") or [], folder)
+                   or learned.applies(known, fm, rel, folder))
+
+
+def _learn_paths(payload, store):
+    """A file edit went through in a turn whose message matched task lessons (the turn's task_lessons): keep the
+    file as a learned path of each of them (GH-78, learned.py), so they come up on it later with no keyword. Only
+    showing and gating use learned paths: never a block or a violation. Never raises."""
+    try:
+        turn = store.read_turn()
+        ids = (turn or {}).get("task_lessons") or []
+        if not ids:
+            return
+        if payload.get("prompt_id") and turn.get("prompt_id") and payload["prompt_id"] != turn["prompt_id"]:
+            return  # not the turn that matched (same guard as stop)
+        rel = scope.edit_target(payload.get("tool_name"), payload.get("tool_input"), payload.get("cwd"), store.root)
+        if rel is None:
+            return
+        learned.record(store, [fm for _, fm in store.lessons()
+                               if fm.get("status") == "active" and fm.get("id") in ids], rel)
+    except Exception:  # learning is a side effect: it must never change what the edit answers
+        return
 
 
 def _count(store, broken, how, what):
@@ -557,14 +584,17 @@ def _gate(tool, payload, store, lessons):
 
     Which lessons: for an existing file, the gate-mode ones; for a new file (a Write to a path that does not
     exist yet), every active lesson of the scope, reminders included, since Claude may never have read a file
-    there. Only path scopes gate: a task is not known at an edit, and always-on lessons were shown at start."""
+    there. Path scopes gate on their paths; a task lesson gates on its learned paths (the files edited in turns
+    where its keywords matched), since a task is not known at an edit. Always-on lessons were shown at start."""
     tool_input = payload.get("tool_input")
     rel = scope.edit_target(tool, tool_input, payload.get("cwd"), store.root)
     if rel is None:
         return None
     new_file = tool == "Write" and not os.path.lexists(store.root / rel)
+    known = learned.all_learned(store)
     ranked = _ranked(store, lambda fm: (new_file or fm.get("mode") in GATED_MODES)
-                     and scope.path_in_scope(rel, (fm.get("scope") or {}).get("paths") or []), lessons)
+                     and (scope.path_in_scope(rel, (fm.get("scope") or {}).get("paths") or [])
+                          or learned.applies(known, fm, rel)), lessons)
     shown = store.show_once(_agent(payload), ranked, len(ranked))  # no cap: the retry has to be allowed
     if not shown:
         return None
