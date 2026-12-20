@@ -62,6 +62,7 @@ The full list of what nsit does in version 1.0.1.
 - Refuses a lesson that conflicts with or repeats an active one. Claude then replaces it, rewrites it or keeps both.
 - Ends lessons by themselves on a condition: branch merged, a date, a path that appears or goes away. Ended lessons are archived with the reason.
 - Reports stale lessons and `CLAUDE.md` lines that name paths that no longer exist, and follows renames through git.
+- Refuses a Bash command that runs a script that has moved, before it runs, and names the new path. A script that is gone with no rename is left to the command's own error.
 - Fixes `CLAUDE.md` and `.claude/rules/` lines in place when a lesson contradicts them. Nothing is appended, and you approve each edit.
 - Gives every lesson a unique id and renumbers duplicates after a merge.
 - Merges the history log across branches without conflicts.
@@ -121,7 +122,7 @@ A lesson that is broken a second time moves up one level. A rule the person stat
 
 - **Conflicts.** A lesson that contradicts or repeats another active lesson is refused. Claude then replaces it (`--supersedes`), rewrites it (`--update`) or keeps both (`--distinct`).
 - **End conditions.** A lesson ends by itself when its condition is met: branch merged, a date, a path that appears or goes away. It moves to the archive with the reason.
-- **Stale lessons.** Lessons and `CLAUDE.md` lines that name paths that no longer exist are reported. Renames are followed through git.
+- **Stale lessons.** Lessons and `CLAUDE.md` lines that name paths that no longer exist are reported. Renames are followed through git. A Bash command that runs a moved script (`scripts/seed_db.sh`, say) is refused before it runs, with the new path (`bin/seed.sh`). The command is not rewritten.
 - **Instruction fixes.** A `CLAUDE.md` line that a lesson contradicts, or that names a moved path, is fixed in place. Nothing is ever appended, and you approve each edit.
 
 ---
@@ -132,7 +133,7 @@ A lesson that is broken a second time moves up one level. A rule the person stat
 
 - Claude Code.
 - `python3` on the `PATH`. Without it, the hooks do nothing and exit quietly.
-- `git` is optional. Without it, the branch-merged end condition and following renamed paths do not work. The rest does.
+- `git` is optional. Without it, the branch-merged end condition, following renamed paths and refusing a command that runs a moved script do not work. The rest does.
 
 **From inside Claude Code:**
 

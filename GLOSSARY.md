@@ -98,7 +98,7 @@ Said of a lesson file with a line the plugin cannot read (a malformed value, a `
 _Avoid_: broken, invalid, corrupt
 
 **Repair**:
-Rewriting a lesson's anchors, scope and the paths in its rule and why to where git shows they moved (a rename, committed or not). Logged. A `CLAUDE.md` or `.claude/rules/` line that names a moved path is reported with its new location, not repaired.
+Rewriting a lesson's anchors, scope and the paths in its rule and why to where git shows they moved (a rename, committed or not). Logged. A `CLAUDE.md` or `.claude/rules/` line that names a moved path is reported with its new location, not repaired. A Bash command that runs a moved script is refused with the new path, not rewritten.
 _Avoid_: migrate, fix-up
 
 **Renumber**:
