@@ -11,3 +11,5 @@ Lessons are shown as one-line reminders at the moment their scope matches: in th
 _Update (ADR 0007, #8): a block-mode lesson refuses an action that breaks it every time, not once. A block lesson an action does not break is still shown once, like a gate lesson._
 
 _Update (ADR 0006, #66): a command lesson in remind mode comes up right after the first command of the session it covers, not before it: text added before a command reaches Claude only after it has run anyway. Only gate and block lessons come up before a command, as a refusal._
+
+_Update (ADR 0013, #78): a task lesson also comes up, and gates, on its learned paths: the files edited in a turn where its keywords matched._

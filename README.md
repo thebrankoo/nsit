@@ -104,7 +104,7 @@ A lesson is shown only where it applies:
 | **Always on** | At session start, and to every subagent when it starts (within 8 lines). |
 | **Paths** | The first time Claude touches a matching file (a glob such as `src/billing/**`). |
 | **Commands** | Right after the first matching command of the session (a regex), whether it failed or not, and again next to every error of a matching command. |
-| **Tasks** | When the task text matches a keyword. |
+| **Tasks** | When the task text matches a keyword, and, after that, the first time Claude touches a file it edited while the lesson applied (a learned path). |
 
 ### 3. Enforce
 
@@ -193,6 +193,8 @@ Everything is in the project, under `.claude/nsit/`. Nothing is written to your 
 | `.claude/nsit/remarks.lock` | Empty lock file, so two hooks running at once don't both rewrite `remarks.json` and lose a remark | gitignored |
 | `.claude/nsit/lifts.json` | Pending lifts: gate or block lessons Claude was refused ending or changing, kept so the next session start names them with the command you run (ADR 0012) | gitignored |
 | `.claude/nsit/lifts.lock` | Empty lock file, so two hooks running at once don't both rewrite `lifts.json` and lose a pending lift | gitignored |
+| `.claude/nsit/learned.json` | Learned paths: the files Claude edited in a turn where a task lesson's keywords matched, so that lesson comes up again on them with no keyword (ADR 0013) | gitignored |
+| `.claude/nsit/learned.lock` | Empty lock file, so two hooks running at once don't both rewrite `learned.json` and lose a learned path | gitignored |
 | `.claude/nsit/.state/` | Session scratch, one folder per session (`.state/<session_id>/`: the current turn, what was already shown, judge verdicts, and `crons.json`, SHA-256 hashes of the session's scheduled prompts), so two sessions open in one project keep their own. A session start clears its own folder (compaction keeps the turn, verdicts and hashes), a session end deletes it, and a folder untouched for a day is swept at the next session start, its pending remark kept as a draft. Shared by all sessions: the skip record `skipped.jsonl` (the newest 200 lines) | gitignored |
 | `.claude/nsit/.gitignore` | Created by the plugin to keep the gitignored items above out of git | committed |
 | `.claude/nsit/.gitattributes` | Created by the plugin with `log.jsonl merge=union`, so merging two branches that both recorded lessons keeps both sides' log lines instead of conflicting; other lines you add are kept | committed |

@@ -49,7 +49,7 @@ Each job has at least one scenario in `test_acceptance.py` that runs through sev
 | # | Story | Held by |
 | --- | --- | --- |
 | 18 | Folder lesson on read, search or edit | `test_scoped_injection: PathScope.*`, `test_gate: FirstEdit.*`, Job3. **Gap:** a folder named in brackets (`app/[id]/`, as in Next.js routes) is read as a character class (`test_edge_cases: Paths.a_folder_named_in_brackets_is_matched_literally`) |
-| 19 | Task lesson for a message about the task | `test_scoped_injection: TaskScope.*`, Job3 |
+| 19 | Task lesson for a message about the task | `test_scoped_injection: TaskScope.*`, `test_learned_paths: TaskLessonLearnsPaths.*`, Job3 (and on the files edited while it applied, with no keyword (#78)) |
 | 20 | Command lesson before the command | `test_failures: ShownNextToTheError.a_gate_mode_lesson_is_refused_before_the_command_and_the_retry_is_allowed`. A reminder scoped to commands is kept out of the session-start digest and comes up after the first matching command, and next to its error (`test_hooks: Digest.commands_only_lessons_are_not_in_the_digest`, `Digest.a_commands_only_lesson_comes_up_after_its_first_matching_command`, Job3) |
 | 21 | Out of the context everywhere else | `test_scoped_injection: PathScope.not_injected_after_a_read_elsewhere`, `TaskScope.not_injected_for_a_message_without_it`, `test_record_and_recall: RecordAndRecall.scoped_lessons_are_not_shown_at_session_start`, Job3, `test_scale: LedgerSizes.*` (nothing for a message, edit or command that matches no lesson, up to 3,000 lessons) |
 | 22 | Always-on lessons at every session start | `test_hooks: Digest.a_few_always_on_lessons_are_all_shown`, Job1 |
