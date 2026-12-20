@@ -5,7 +5,7 @@ A Claude Code plugin that keeps what a person tells Claude once (decisions, corr
 ## Kept knowledge
 
 **Store**:
-The `.claude/nsit/` folder and everything in it: lessons, the archive, drafts, `log.jsonl`, the gitignored `lifts.json` (pending lifts) and the gitignored `.state/`. See ADR 0011 for symlinks in it.
+The `.claude/nsit/` folder and everything in it: lessons, the archive, drafts, `log.jsonl`, the gitignored `lifts.json` (pending lifts), the gitignored `learned.json` (learned paths) and the gitignored `.state/`. See ADR 0011 for symlinks in it.
 _Avoid_: memory, cache
 
 **Lesson**:
@@ -74,8 +74,12 @@ _Avoid_: proof, context
 ## Where and when
 
 **Scope**:
-Where a lesson applies: the paths, commands or tasks it is meant for.
+Where a lesson applies: the paths, commands or tasks it is meant for. A tasks scope also reaches the files learned for it (its learned paths).
 _Avoid_: context, area
+
+**Learned path**:
+A file Claude edited in a turn where a task lesson's keywords matched the person's message, kept against that lesson in the gitignored `learned.json`. From then on a Read, Grep or Glob of it brings the lesson up, and the first edit of it is gated for gate and block lessons. It never blocks and never counts a violation (ADR 0013).
+_Avoid_: inferred scope, guessed path
 
 **Always-on lesson**:
 A lesson with no path, task or command scope, shown at the start of every session and to every subagent when it starts. A lesson scoped to commands is not, whether the person said it or it was learned from a failure: it comes up after the first matching command of the session, and next to the error each time that command fails.
