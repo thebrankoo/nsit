@@ -232,11 +232,11 @@ class Job3ApplyARuleOnlyWhereItBelongs(Scenario):
     def test_each_lesson_comes_up_in_its_place_and_nowhere_else_in_a_later_session(self):
         s = Session(self.project)
         start = s.start().context()
-        # at session start: the always-on lesson, and the command reminder (a lesson scoped only to commands, not
-        # learned from a failure, counts as always-on: a reminder is not shown before a command runs)
-        self.assertEqual(len(lesson_lines(start)), 2, start)
+        # at session start: the always-on lesson only; the command reminder waits for its command (README, "Show")
+        self.assertEqual(len(lesson_lines(start)), 1, start)
         self.assertNotIn("integer cents", start)
         self.assertNotIn("Checkout", start)
+        self.assertNotIn("make e2e", start)
 
         unrelated = s.say("rename the logger module")
         self.assertIsNone(unrelated.context())  # an unrelated message gets nothing
@@ -272,7 +272,7 @@ class Job3ApplyARuleOnlyWhereItBelongs(Scenario):
                              scope={"paths": [f"src/mod{i}/**"]}), "--distinct")
             self.assertEqual(r.code, 0, r)
         s2 = Session(self.project)
-        self.assertEqual(len(lesson_lines(s2.start().context())), 2)  # still only the two always-on ones
+        self.assertEqual(len(lesson_lines(s2.start().context())), 1)  # still only the one always-on lesson
         s2.say("hello")
         self.assertEqual(len(lesson_lines(s2.read("src/mod7/a.js").context())), 1)
 

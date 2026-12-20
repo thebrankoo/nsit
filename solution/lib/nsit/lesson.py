@@ -170,12 +170,11 @@ def ended_reason(fm):
 
 
 def is_always_on(fm):
-    """No path or task scope. A lesson learned from a failed command (its source, or the evidence it carries)
-    and scoped to commands is not: it comes up where that command fails, not in the always-on digest."""
+    """No path, task or command scope. A lesson scoped to commands comes up after the first matching command of
+    the session, and next to its errors, not in the always-on digest (README, "Show"): the digest would use up
+    the one reminder it gets before the command runs."""
     scope = fm.get("scope") or {}
-    if scope.get("paths") or scope.get("tasks"):
-        return False
-    return not ((is_failure(fm) or fm.get("evidence")) and scope.get("commands"))
+    return not (scope.get("paths") or scope.get("tasks") or scope.get("commands"))
 
 
 def is_freeze(fm):

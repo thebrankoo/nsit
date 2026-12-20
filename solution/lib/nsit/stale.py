@@ -13,11 +13,12 @@ The same scan reads the paths named in `CLAUDE.md` and `.claude/rules/` and repo
 the new location) or is gone. Those files are only reported on, never edited, and the report never copies a line.
 
 It runs at session start and after a Bash command that moves files (`mv`, `git mv`) or the work (`git merge`, `pull`,
-`checkout`, `switch`).
+`checkout`, `switch`). Before a Bash command runs a script that moved, the same rename lookup is used (`moved_scripts`).
 """
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -158,6 +159,72 @@ def is_path(text):
     """True if `text` looks like a path inside the project (not a URL, a flag, a glob of everything or a command)."""
     return bool(text) and len(text) <= 200 and is_inside(text) and not re.search(r"[\s<>|;&$()=]|://", text) \
         and not text.startswith("-") and ("/" in text or bool(_FILE_NAME.fullmatch(text)))
+
+
+# --- Bash commands that run a script that moved -----------------------------------------------------------
+
+CHANGES_FOLDER = ("cd", "pushd")                  # the cwd is unknown after these: the command is not read further
+INTERPRETERS = re.compile(r"bash|sh|zsh|dash|ksh|source|\.|python(?:\d+(?:\.\d+)*)?|node|ruby|perl|php")
+NO_SCRIPT_FLAGS = ("-c", "-m", "-e", "--eval", "-")  # `bash -c ...`, `python3 -m pytest`: no script file runs
+EXPANDED = re.compile(r"[$`*?\[{~]")              # a word that is expanded or globbed is not one path
+MAX_CANDIDATES = 10                               # script words looked at in one command
+
+
+def _script_word(words):
+    """The word of a command part that names the script it runs, or None. The first word if it has a `/`
+    (`scripts/seed_db.sh`, `./scripts/seed_db.sh`); a bare first word is looked up on PATH, so it is not one. After
+    an interpreter (`bash seed.sh`, `python3 -m x`), the first word that is not a flag; a flag like `-c` first means
+    no script file runs."""
+    if not words:
+        return None
+    first = words[0]
+    if "/" in first:
+        return first
+    if INTERPRETERS.fullmatch(first):
+        for word in words[1:]:
+            if word in NO_SCRIPT_FLAGS:
+                return None
+            if not word.startswith("-"):
+                return word
+    return None
+
+
+def moved_scripts(root, cwd, command, judge=None):
+    """[(old, new)] project-relative paths: the scripts the Bash command runs that are missing and that git shows
+    were renamed, with where they are now. [] when none.
+
+    Rules, kept simple and conservative: the command is cut to MAX_COMMAND characters and split into parts (see
+    `scope.command_parts`). A part that changes folder (`cd`, `pushd`) ends the reading: the cwd is unknown after it.
+    The words of a part are read after `scope.without_prefix` (shlex, or a plain split when the quotes do not
+    balance). The script word is picked by `_script_word`. A word with shell expansion or glob characters, one that
+    is not a path inside the project, or one that is the project folder itself is skipped. At most MAX_CANDIDATES
+    words are looked at. Each path goes to `judge` (`Judge(root)` by default), so a path that exists makes no git
+    call, and only a path git shows renamed is kept."""
+    if not isinstance(command, str):
+        return []
+    judge = judge or Judge(root)
+    found, looked = [], []
+    for part in scopes.command_parts(command[:scopes.MAX_COMMAND]):
+        text = scopes.without_prefix(part)
+        try:
+            words = shlex.split(text)
+        except ValueError:
+            words = text.split()
+        if words and words[0] in CHANGES_FOLDER:
+            break
+        word = _script_word(words)
+        if not word or EXPANDED.search(word):
+            continue
+        rel = scopes._relative(word, cwd, root)
+        if not rel or not is_path(rel) or rel in looked:
+            continue
+        if len(looked) == MAX_CANDIDATES:
+            break
+        looked.append(rel)
+        what, new = judge.verdict(rel)
+        if what == "moved" and (rel, new) not in found:
+            found.append((rel, new))
+    return found
 
 
 # --- lessons ----------------------------------------------------------------------------------------------

@@ -230,13 +230,21 @@ class Digest(PluginTest):
         self.assertRegex(lines[-1], r"\d+ more always-on lessons")
         self.assertTrue(all(l.endswith("…") for l in lines[:-1]))
 
-    def test_commands_only_lessons_count_as_always_on_everywhere(self):
+    def test_commands_only_lessons_are_not_in_the_digest(self):
         s = Session(self.project)
         s.start()
         s.say("use pnpm")
         s.add(lesson(rule="Use pnpm, not npm.", scope={"commands": ["^npm "]}))
-        self.assertIn("Use pnpm, not npm.", Session(self.project).start().context())
-        self.assertIn("always-on", self.project.nsit("list").out)
+        self.assertNotIn("Use pnpm, not npm.", Session(self.project).start().context())
+        self.assertNotIn("always-on", self.project.nsit("list").out)
+
+    def test_a_commands_only_lesson_comes_up_after_its_first_matching_command(self):
+        s = Session(self.project)
+        s.start()
+        s.say("lint the repo")
+        s.add(lesson(rule="Lint from the repo root with npm run lint.", scope={"commands": ["^npm run lint"]}))
+        self.assertIn("Lint from the repo root", s.bash_ok("npm run lint a").context())
+        self.assertIsNone(s.bash_ok("npm run lint b").context())  # once per session, not on every matching command
 
 
 class PluginLayout(unittest.TestCase):

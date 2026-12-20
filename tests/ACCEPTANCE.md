@@ -50,7 +50,7 @@ Each job has at least one scenario in `test_acceptance.py` that runs through sev
 | --- | --- | --- |
 | 18 | Folder lesson on read, search or edit | `test_scoped_injection: PathScope.*`, `test_gate: FirstEdit.*`, Job3. **Gap:** a folder named in brackets (`app/[id]/`, as in Next.js routes) is read as a character class (`test_edge_cases: Paths.a_folder_named_in_brackets_is_matched_literally`) |
 | 19 | Task lesson for a message about the task | `test_scoped_injection: TaskScope.*`, Job3 |
-| 20 | Command lesson before the command | `test_failures: ShownNextToTheError.a_gate_mode_lesson_is_refused_before_the_command_and_the_retry_is_allowed`. By design, a reminder scoped only to commands is always-on and is shown next to the command's error (`test_hooks: Digest.commands_only_lessons_count_as_always_on_everywhere`, Job3) |
+| 20 | Command lesson before the command | `test_failures: ShownNextToTheError.a_gate_mode_lesson_is_refused_before_the_command_and_the_retry_is_allowed`. A reminder scoped to commands is kept out of the session-start digest and comes up after the first matching command, and next to its error (`test_hooks: Digest.commands_only_lessons_are_not_in_the_digest`, `Digest.a_commands_only_lesson_comes_up_after_its_first_matching_command`, Job3) |
 | 21 | Out of the context everywhere else | `test_scoped_injection: PathScope.not_injected_after_a_read_elsewhere`, `TaskScope.not_injected_for_a_message_without_it`, `test_record_and_recall: RecordAndRecall.scoped_lessons_are_not_shown_at_session_start`, Job3, `test_scale: LedgerSizes.*` (nothing for a message, edit or command that matches no lesson, up to 3,000 lessons) |
 | 22 | Always-on lessons at every session start | `test_hooks: Digest.a_few_always_on_lessons_are_all_shown`, Job1 |
 | 23 | Warning above 8 always-on lessons | `test_scoped_injection: AlwaysOnWarning.*` |
@@ -69,7 +69,7 @@ Each job has at least one scenario in `test_acceptance.py` that runs through sev
 | 31 | First new file in an unseen scope refused once | `test_gate: NewFiles.*` |
 | 32 | "Never" starts in block when checkable | `test_escalate_and_block: StartingMode.*`, `test_acceptance: Job6…never_on_a_checkable_rule…` |
 | 33 | Broken twice escalates to block | `test_escalate_and_block: EscalationByEdits.two_violating_edits_*`, `Commands.two_violating_commands_*`, Job6 |
-| 34 | A repeated rule counts as a violation | `test_escalate_and_block: RepeatedCorrections.*`, Job6 |
+| 34 | A repeated rule counts as a violation | `test_escalate_and_block: RepeatedCorrections.*` (a retraction, "scratch that, ignore what I said", is not a repeat: `RepeatedCorrections.a_retraction_is_not_a_repeat`), Job6 |
 | 35 | Block only where the action can be checked | `test_escalate_and_block: StartingMode.a_never_lesson_with_nothing_to_check_caps_at_gate`, `.a_never_rule_about_what_is_written_in_a_folder_is_not_checkable_by_the_folder` |
 | 36 | An uncheckable lesson caps at gate | `test_escalate_and_block: RepeatedCorrections.without_anything_to_check_they_escalate_only_to_gate` |
 | 37 | Violations kept on the lesson | `test_escalate_and_block: EscalationByEdits.*`, Job6. Hand-edited nonsense counts again from one (`test_edge_cases: HandEdits.a_violation_count_that_is_not_a_number_starts_again_from_one`). **Gap:** a mode written in capitals (`"BLOCK"`) silently counts as remind (`HandEdits.a_mode_in_capitals_still_counts`) |
@@ -88,6 +88,8 @@ Each job has at least one scenario in `test_acceptance.py` that runs through sev
 | 44 | Gone without a rename: stale and shown | `test_stale: DeletedAnchors.*`, Job2 |
 | 45 | Paths in `CLAUDE.md` and `.claude/rules/` checked too | `test_stale: StaleInstructions.*`, Job2 |
 | 46 | Re-checked after `mv` and `git mv` | `test_stale: RenamedAnchors.git_mv_*`, `.a_plain_mv_that_git_never_saw_is_found_too`, `DeletedAnchors.mid_session_a_deletion_through_mv_is_noticed` |
+| — | A Bash command that runs a script git shows moved is named with its new path (#76) | `test_moved_scripts: MovedScripts.*` |
+| — | A command running a script that moved is refused, naming the new path, before any gate (#76) | `test_stale: MovedScripts.*` |
 
 ### Learning from failures (47–51)
 
