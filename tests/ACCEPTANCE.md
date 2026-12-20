@@ -27,7 +27,7 @@ Each job has at least one scenario in `test_acceptance.py` that runs through sev
 | # | Story | Held by |
 | --- | --- | --- |
 | 1 | A decision made in passing is kept | `test_acceptance: Job1…decision_said_in_passing…`, `test_record_and_recall: RecordAndRecall.lesson_recorded_in_session_1_is_shown_at_start_of_session_2` |
-| 2 | Each lesson records why | `test_add_refusals: AddRefusals.missing_why`, Job1 |
+| 2 | Each lesson records why | `test_add_refusals: AddRefusals.missing_why`, Job1, `test_not_stated_why: NotStatedWhy.not_stated_is_recorded_as_the_why`, `.not_stated_with_a_period_or_capitals_is_stored_as_not_stated`, `.missing_why_is_still_refused_and_names_the_alternative`, `.blank_why_is_still_refused_and_names_the_alternative`, `.session_start_shows_no_reason_given_and_no_why`, `.a_path_scoped_injection_shows_no_reason_given_and_no_why`, `.the_lesson_body_says_the_person_gave_no_reason`, `.nsit_list_shows_no_reason_and_no_invented_one` |
 | 3 | Who, when, which session, exact words | `test_record_and_recall: RecordAndRecall.source_comes_from_the_current_turn`, `.words_not_in_the_message_are_replaced_by_the_message`, Job1. **Gap:** with two sessions open in one project, the source comes from the other session (`test_edge_cases: TwoSessionsInOneProject`) |
 | 4 | Where it applies | `test_add_refusals: AddRefusals.missing_scope`, `.empty_scope_is_not_always_on_by_accident` |
 | 5 | Recorded in the same turn | `test_catch_remarks: Nudge.a_flagged_message_gets_the_nudge_in_the_same_turn` |

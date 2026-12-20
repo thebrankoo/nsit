@@ -20,7 +20,7 @@ STANDING_INSTRUCTION = (
 def body(fm):
     parts = [f"# {fm.get('id')}: {fm.get('rule')}", "",
              "## Rule", "", fm.get("rule") or "", "",
-             "## Why", "", fm.get("why") or "", "",
+             "## Why", "", _why(fm.get("why")), "",
              "## Where it came from", "",
              _source(fm.get("source") or {}) + _evidence(fm.get("evidence")) + _replaces(fm.get("supersedes")), "",
              "## Where it applies", "", _scope(fm), "",
@@ -32,10 +32,18 @@ def body(fm):
     return "\n".join(parts)
 
 
+def _why(why):
+    """The body of the `## Why` section: the reason, or that the person gave none."""
+    if lessonfmt.no_reason(why):
+        return "Not stated: the person gave no reason."
+    return why or ""
+
+
 def one_line(fm, note=""):
     """The lesson on one line. One that only Claude can end shows its condition, kept whole. `note` is a short
     remark about this moment (how often it was broken), kept whole after the lesson."""
-    line = f"- [{fm.get('id')}] {fm.get('rule')} Why: {fm.get('why')}"
+    why = "(no reason given)" if lessonfmt.no_reason(fm.get("why")) else f"Why: {fm.get('why')}"
+    line = f"- [{fm.get('id')}] {fm.get('rule')} {why}"
     until = fm.get("until") or {}
     tail = f" Ends when: {_clip(until.get('text'), 60)}" if until.get("kind") == "text" and until.get("text") else ""
     tail += f" {note}" if note else ""
