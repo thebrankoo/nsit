@@ -41,6 +41,7 @@ FREEZE = re.compile(
 # regex breaks it only then. Without it the regex only says where the lesson applies ("after git merge, push").
 FORBIDS = re.compile(r"\b(?:never(?!\s+mind\b)|not|no longer|avoid|instead of|rather than|stop)\b|n't\b", re.I)
 ESCALATE_AFTER = 2  # violations after which a lesson that keeps being broken moves up a mode
+NOT_STATED = "not stated"  # the `why` of a lesson the person gave no reason for: shown as "no reason given"
 
 EXAMPLE = ('{"rule": "...", "why": "...", "source": {"by": "user", "words": "<their words>"}, '
            '"scope": {"paths": ["src/billing/**"]}}')
@@ -242,7 +243,8 @@ def from_input(data, turn, lesson_id, time, failure=None):
         problems.append('missing rule: give the rule as one sentence, e.g. "rule": "Keep money as integer cents."')
     why = _text(data.get("why"))
     if not why:
-        problems.append('missing why: say why the rule exists, e.g. "why": "Float rounding broke invoice totals."')
+        problems.append('missing why: give the person\'s reason, e.g. "why": "Float rounding broke invoice totals.", '
+                        'or "why": "not stated" if they gave none')
 
     _too_long("rule", rule, RULE_MAX, 'Say it in one sentence, e.g. "Keep money as integer cents."', problems)
     _too_long("why", why, WHY_MAX, "Give the one reason it exists, e.g. \"Float rounding broke invoice totals.\"", problems)
@@ -276,7 +278,7 @@ def from_input(data, turn, lesson_id, time, failure=None):
         "status": "active",
         "mode": "remind",
         "rule": rule,
-        "why": why,
+        "why": NOT_STATED if no_reason(why) else why,
         "source": _fill_source(source, turn, time),
         "scope": scope,
         "until": until,
@@ -346,6 +348,12 @@ def _evidence(failure, source, scope, problems):
 
 def _text(v):
     return " ".join(v.split()) if isinstance(v, str) else ""
+
+
+def no_reason(why):
+    """True if `why` says the person gave no reason: "not stated", in any case, with or without a trailing period.
+    Read at input (stored as NOT_STATED) and at render time (a hand-edited file may hold "Not stated")."""
+    return _text(why).lower().rstrip(".") == NOT_STATED
 
 
 def _source(v, problems):

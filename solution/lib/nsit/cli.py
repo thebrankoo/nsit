@@ -35,6 +35,7 @@ or {"always": true} for a rule that applies everywhere. Optional: "until" (an en
 "target" (the one thing the rule is about: a literal text such as "--no-verify" lets the plugin check actions against it) and "polarity" ("forbid" or "require") go together.
 Limits (a longer one is refused, nothing is written): rule 300 characters, why 600, until 200, target 80, source.by 40; at most 20 paths, 10 commands and 20 anchors, each entry 200 characters. The person's words are kept to 600.
 A rule the person states with "never" or "must not" starts in block mode if the plugin can check it (a command scope, a target and polarity, or paths and a rule to leave them alone), else in gate. A rule to leave the files in its paths alone ("do not change files in ...") starts in block even without "never".
+"why" is the person's reason; "not stated" if they gave none (never make one up).
 """
 
 

@@ -173,7 +173,7 @@ Claude runs these for you. Ask Claude to run `nsit list` to see what is kept.
 | `nsit fix-instructions` | Lists the lines of `CLAUDE.md` and `.claude/rules/` that a lesson contradicts, that name a moved path, or that repeat another line. It changes nothing. |
 | `nsit help` | Shows the full help, including the JSON fields. |
 
-A lesson is a JSON object with a `rule`, a `why`, a `source` and a `scope`. The scope is any mix of `{"paths": [...]}`, `{"commands": [...]}` and `{"tasks": [...]}`, or `{"always": true}`. Optional fields include `until` (the end condition), `target` and `polarity`. Run `nsit help` for all of them.
+A lesson is a JSON object with a `rule`, a `why`, a `source` and a `scope`. The `why` is the person's own reason, or `"not stated"` when they gave none; Claude never makes one up. A lesson with `"not stated"` is shown with "no reason given" instead of a reason. The scope is any mix of `{"paths": [...]}`, `{"commands": [...]}` and `{"tasks": [...]}`, or `{"always": true}`. Optional fields include `until` (the end condition), `target` and `polarity`. Run `nsit help` for all of them.
 
 ---
 
