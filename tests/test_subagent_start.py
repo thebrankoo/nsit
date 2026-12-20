@@ -74,9 +74,9 @@ class TheLessonsAreGiven(SubagentStartTest):
         r = Session(self.project).subagent_start()  # another session id, no SessionStart seen
         self.assertIn("integer cents", r.context())
 
-    def test_a_commands_only_lesson_counts_as_always_on(self):
+    def test_a_commands_only_lesson_is_not_given_to_a_subagent_at_start(self):
         self.record(lesson(rule="Use pnpm, not npm.", scope={"commands": ["^npm "]}))
-        self.assertIn("Use pnpm, not npm.", self.subagent().context())
+        self.assertIsNone(self.subagent().context())  # it comes up at its command, not in the digest
 
 
 class WhatStaysOut(SubagentStartTest):

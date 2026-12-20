@@ -78,7 +78,7 @@ Where a lesson applies: the paths, commands or tasks it is meant for.
 _Avoid_: context, area
 
 **Always-on lesson**:
-A lesson with no path or task scope, shown at the start of every session and to every subagent when it starts. A lesson learned from a failure and scoped to commands is not: it comes up after the first command of the session it covers, and next to the error each time that command fails.
+A lesson with no path, task or command scope, shown at the start of every session and to every subagent when it starts. A lesson scoped to commands is not, whether the person said it or it was learned from a failure: it comes up after the first matching command of the session, and next to the error each time that command fails.
 _Avoid_: global rule
 
 **End condition**:

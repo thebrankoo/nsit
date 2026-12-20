@@ -71,3 +71,19 @@ def flag(text):
 def is_confident(matched):
     """True if any of the matched pattern names is a high-precision one."""
     return any(name in HIGH_PRECISION for name in matched)
+
+
+# A retraction withdraws what the person said before ("scratch that, ignore what I said ..."). It is not a repeat of
+# the rule it talks about, so it never counts as a repeated correction (enforce.repeat_score). Kept apart from
+# PATTERNS: it does not flag a remark, so the flags and the recall measured in tests/test_catch_remarks.py stay as they are.
+RETRACTION = re.compile(
+    r"\b(scratch (that|this)|strike that|take (that|it|this) back|i (take|withdraw) (that|it|this) back"
+    r"|ignore (what i (said|told you)|that i said|my (last|previous) (message|remark))"
+    r"|disregard (what i (said|told you)|that|my (last|previous))"
+    r"|forget (what i (said|told you)|i (said|told you) (that|about))"
+    r"|i (was wrong|shouldn'?t have said)|never ?mind (that|what i said))\b", re.I)
+
+
+def is_retraction(text):
+    """True if the message withdraws something the person said before."""
+    return bool(RETRACTION.search((text or "").replace("’", "'")))

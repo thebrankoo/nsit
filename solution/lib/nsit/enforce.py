@@ -21,6 +21,7 @@ is harmless here.
 import re
 
 from . import lesson as lessonfmt
+from . import patterns
 from . import scope
 
 
@@ -139,7 +140,10 @@ def repeat_score(fm, prompt, matched):
     """How much the person's message says lesson `fm` again: the number of words it shares with the lesson, or 0
     if it does not repeat it. `matched` is the names of the phrase patterns that matched the message. A message
     that is only a complaint ("I told you") needs to share two words with the lesson; one that is not needs to
-    say most of what the person said the first time."""
+    say most of what the person said the first time. A retraction ("scratch that, ignore what I said") repeats
+    nothing, whatever words it shares."""
+    if patterns.is_retraction(prompt):
+        return 0
     prompt_words = _words(prompt)
     said = (fm.get("source") or {}).get("words") if (fm.get("source") or {}).get("by") == "user" else ""
     own = _words(said) or _words(fm.get("rule"))

@@ -406,6 +406,12 @@ class RepeatedCorrections(Base):
         self.s.say("keep money as integer cents everywhere")
         self.assertEqual(self.violations(), 1)
 
+    def test_a_retraction_is_not_a_repeat(self):
+        self.add(self.MONEY)
+        r = self.s.say("Scratch that: ignore what I said about keeping money as integer cents, that was wrong.")
+        self.assertNotIn("saying again", r.context())
+        self.assertEqual(self.violations(), 0)
+
     def test_an_unrelated_message_counts_nothing_even_with_a_marker(self):
         self.add(self.MONEY)
         self.s.say("I told you, the login page needs a spinner")

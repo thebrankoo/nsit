@@ -37,7 +37,7 @@ The full list of what nsit does in version 1.0.1.
 **Catch lessons**
 
 - Finds decisions, corrections and temporary rules in what you type, with phrase patterns and a background Haiku check (`NSIT_JUDGE=off` turns the model off).
-- Notices when you say something again that Claude had treated as a one-off, and records it the second time.
+- Notices when you say something again that Claude had treated as a one-off, and records it the second time. A retraction ("scratch that, ignore what I said") is not a repeat.
 - Learns from failures: a command that failed and then worked is kept with its error as evidence. A look-only command that fails is not kept, and a fix is offered only for the same kind of command.
 - Keeps an unrecorded remark as a draft, so nothing you said is lost.
 - Only what you type teaches: background agents, other sessions, scheduled tasks and `/loop` runs never create lessons.
